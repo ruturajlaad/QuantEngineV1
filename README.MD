@@ -1,4 +1,3 @@
-````markdown
 # Quant Engine
 
 A production-oriented quantitative research engine built with Python.
@@ -309,4 +308,4 @@ Save
 Build a reusable quantitative research platform where strategies consume clean datasets rather than external APIs.
 
 The long-term goal is to separate data engineering, factor research, portfolio construction and execution into independent modules that can evolve without affecting one another.
-````
+
