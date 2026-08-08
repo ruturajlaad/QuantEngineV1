@@ -33,6 +33,7 @@ dist/
 
 # Generated Data
 data/processed/*.parquet
+data/processed/factors/*.parquet
 data/reports/
 
 # Python cache

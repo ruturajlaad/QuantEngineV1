@@ -1,7 +1,41 @@
-```markdown
 # Changelog
 
 All notable changes to this project will be documented in this file.
+
+---
+
+## v0.4.0 - Momentum Factor
+
+### Added
+
+- Momentum factor calculation pipeline
+- 1-month price return
+- 3-month price return
+- 6-month price return
+- 9-month price return
+- 12-month price return
+- 12-1 momentum signal
+- Persistent momentum factor dataset
+- Factor data directory under `data/processed/factors/`
+- `MOMENTUM_FILE` configuration in `config/settings.py`
+- Momentum calculation validation against raw adjusted closing prices
+
+### Improved
+
+- Factor architecture introduced under `factors/`
+- Factor outputs are persisted as Parquet datasets
+- Momentum pipeline validates saved data after writing
+- Latest momentum ranking excludes stocks with insufficient historical data
+- Development workflow now uses a Python virtual environment
+- Python modules/tests are executed using the `python -m` approach
+
+### Validation
+
+- Momentum calculation manually verified using ATHERENERG
+- Manual 12-1 momentum calculation matched the factor engine exactly
+- Difference between manual and engine calculation: `0.0`
+- Momentum dataset validated across 500 stocks
+- Momentum dataset successfully written and reloaded from Parquet
 
 ---
 
@@ -33,7 +67,7 @@ All notable changes to this project will be documented in this file.
 - Company metadata generation
 - Yahoo symbol generation
 - Validation framework
-- companies.parquet dataset
+- `companies.parquet` dataset
 
 ---
 
@@ -47,4 +81,3 @@ All notable changes to this project will be documented in this file.
 - Yahoo Finance provider
 - Standardized market data schema
 - Initial testing framework
-```
