@@ -38,7 +38,26 @@ All notable changes to this project will be documented in this file.
 - Momentum dataset successfully written and reloaded from Parquet
 
 ---
+## v0.6.0 - Risk Factors
 
+### Added
+
+- Risk factor calculation pipeline
+- Daily return calculation
+- 252-day annualized volatility
+- 252-day rolling maximum drawdown
+- Risk factor persistence to Parquet
+- Risk factor pipeline validation
+- Manual mathematical validation for volatility and drawdown
+- Separate validation for highest/lowest volatility stocks
+- Separate validation for worst maximum drawdown stocks
+
+### Improved
+
+- Optimized rolling maximum drawdown calculation using NumPy vectorization
+- Reduced risk calculation runtime from approximately 83 seconds to approximately 3–4 seconds for 711K+ rows
+- Converted unavailable rolling-window values from `NaN` to proper null values
+- Added numerical protection ensuring drawdown cannot become positive because of floating-point precision
 ## v0.3.0 - Price Pipeline
 
 ### Added
