@@ -1,12 +1,12 @@
 import polars as pl
-
+from factors.base import BaseFactor
 from utils.logger import get_logger
 
 
 logger = get_logger(__name__)
 
 
-class TrendFactor:
+class TrendFactor(BaseFactor):
     """
     Trend factor calculations.
 
@@ -32,6 +32,11 @@ class TrendFactor:
         price_to_sma_200
         trend_signal
     """
+
+    name = "trend"
+    family = "trend"
+    supported_asset_classes = {"equity", "etf", "crypto"}
+    direction = "higher"
 
     SHORT_WINDOW = 50
     LONG_WINDOW = 200

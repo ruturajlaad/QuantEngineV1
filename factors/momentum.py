@@ -1,12 +1,12 @@
 import polars as pl
-
+from factors.base import BaseFactor
 from utils.logger import get_logger
 
 
 logger = get_logger(__name__)
 
 
-class MomentumFactor:
+class MomentumFactor(BaseFactor):
     """
     Calculates price-based momentum factors.
 
@@ -26,6 +26,11 @@ class MomentumFactor:
         momentum_12_1
     """
 
+    name = "momentum"
+    family = "price"
+    supported_asset_classes = {"equity", "etf", "crypto"}
+    direction = "higher"
+    
     # Approximate trading days
     DAYS_1M = 21
     DAYS_3M = 63

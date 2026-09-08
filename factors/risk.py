@@ -2,14 +2,14 @@ import math
 
 import numpy as np
 import polars as pl
-
+from factors.base import BaseFactor
 from utils.logger import get_logger
 
 
 logger = get_logger(__name__)
 
 
-class RiskFactor:
+class RiskFactor(BaseFactor):
     """
     Risk factor calculations.
 
@@ -30,6 +30,11 @@ class RiskFactor:
         volatility_252
         max_drawdown_252
     """
+    name = "risk"
+    family = "risk"
+    supported_asset_classes = {"equity", "etf", "crypto"}
+    direction = "mixed"
+    
 
     TRADING_DAYS = 252
 
