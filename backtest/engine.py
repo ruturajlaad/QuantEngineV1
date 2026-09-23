@@ -1,9 +1,13 @@
+from datetime import date
+
 import polars as pl
 
 from backtest.config import BacktestConfig
 from backtest.execution import ExecutionEngine
 from backtest.portfolio_state import PortfolioState
 from backtest.result import BacktestResult
+from backtest.scheduler import RebalanceScheduler
+from backtest.trade import Trade
 from portfolio.rebalancer import PortfolioRebalancer
 
 
@@ -84,7 +88,14 @@ class BacktestEngine:
         self.rebalancer = PortfolioRebalancer()
         self.execution_engine = ExecutionEngine()
 
-    def _price_map(self, current_date):
+        self.scheduler = RebalanceScheduler(
+            config.rebalance_frequency
+        )
+
+    def _price_map(
+        self,
+        current_date: date,
+    ) -> dict[str, float]:
         daily_prices = (
             self.prices
             .filter(
@@ -103,7 +114,10 @@ class BacktestEngine:
             )
         }
 
-    def _score_data(self, current_date):
+    def _score_data(
+        self,
+        current_date: date,
+    ) -> pl.DataFrame:
         return (
             self.scores
             .filter(
@@ -117,43 +131,44 @@ class BacktestEngine:
         price_map: dict[str, float],
     ) -> pl.DataFrame:
         return pl.DataFrame(
-        {
-            "ticker": pl.Series(
-                list(state.positions.keys()),
-                dtype=pl.String,
-            ),
-            "shares": pl.Series(
-                list(state.positions.values()),
-                dtype=pl.Float64,
-            ),
-            "price": pl.Series(
-                [
-                    price_map[ticker]
-                    for ticker in state.positions
-                ],
-                dtype=pl.Float64,
-            ),
-        }
-    )
-        
+            {
+                "ticker": pl.Series(
+                    list(state.positions.keys()),
+                    dtype=pl.String,
+                ),
+                "shares": pl.Series(
+                    list(state.positions.values()),
+                    dtype=pl.Float64,
+                ),
+                "price": pl.Series(
+                    [
+                        price_map[ticker]
+                        for ticker in state.positions
+                    ],
+                    dtype=pl.Float64,
+                ),
+            }
+        )
 
-    def _execute_rebalance(
+    def _create_pending_trades(
         self,
         state: PortfolioState,
-        signal_date,
-        execution_date,
-    ):
-        signal_scores = self._score_data(signal_date)
+        signal_date: date,
+        execution_date: date,
+    ) -> list[Trade]:
+        signal_scores = self._score_data(
+            signal_date
+        )
 
         if signal_scores.is_empty():
-            raise ValueError(
-                f"No scores available for signal date "
-                f"{signal_date}"
-            )
+            return []
 
         selected = self.strategy.select(
             signal_scores
         )
+
+        if selected.is_empty():
+            return []
 
         target = self.portfolio_builder.build(
             selected
@@ -189,22 +204,15 @@ class BacktestEngine:
             )
 
         current = self._current_positions(
-            state,
-            execution_prices,
+            state=state,
+            price_map=execution_prices,
         )
 
-        trades = self.rebalancer.generate_trade_objects(
+        return self.rebalancer.generate_trade_objects(
             current=current,
             target=target,
             cash=state.cash,
         )
-
-        new_state = self.execution_engine.execute(
-            state,
-            trades,
-        )
-
-        return new_state, trades
 
     def run(self) -> BacktestResult:
         trading_dates = (
@@ -218,10 +226,19 @@ class BacktestEngine:
             .sort("date")
             .get_column("date")
             .to_list()
-        )  
+        )
 
         if not trading_dates:
-            raise ValueError("No trading dates available in backtest period")
+            raise ValueError(
+                "No trading dates available "
+                "in backtest period"
+            )
+
+        rebalance_dates = set(
+            self.scheduler.get_rebalance_dates(
+                trading_dates
+            )
+        )
 
         state = PortfolioState(
             cash=self.config.initial_capital,
@@ -229,17 +246,29 @@ class BacktestEngine:
         )
 
         all_trades: list[Trade] = []
-        pending_trades: dict[date, list[Trade]] = {}
+
+        pending_trades: dict[
+            date,
+            list[Trade],
+        ] = {}
 
         equity_records = []
 
+        date_to_index = {
+            trading_date: index
+            for index, trading_date
+            in enumerate(trading_dates)
+        }
+
         for current_date in trading_dates:
 
-        # ---------------------------------------------------------
-        # 1. Execute trades scheduled for today
-        # ---------------------------------------------------------
+            # -------------------------------------------------
+            # 1. Execute trades scheduled for today
+            # -------------------------------------------------
             if current_date in pending_trades:
-                trades = pending_trades.pop(current_date)
+                trades = pending_trades.pop(
+                    current_date
+                )
 
                 state = self.execution_engine.execute(
                     state=state,
@@ -248,69 +277,54 @@ class BacktestEngine:
 
                 all_trades.extend(trades)
 
-            # ---------------------------------------------------------
-            # 2. Generate today's signal
-            # ---------------------------------------------------------
-            score_data = self._score_data(current_date)
+            # -------------------------------------------------
+            # 2. Generate signal only on rebalance dates
+            # -------------------------------------------------
+            if current_date in rebalance_dates:
 
-            if not score_data.is_empty():
+                execution_index = (
+                    date_to_index[current_date]
+                    + self.config.execution_delay
+                )
 
-                selected = self.strategy.select(score_data)
-
-                if not selected.is_empty():
-
-                    target = self.portfolio_builder.build(selected)
-
-                    execution_index = (
-                        trading_dates.index(current_date)
-                        + self.config.execution_delay
+                if execution_index < len(
+                    trading_dates
+                ):
+                    execution_date = (
+                        trading_dates[
+                            execution_index
+                        ]
                     )
 
-                    if execution_index < len(trading_dates):
-                        execution_date = trading_dates[execution_index]
-
-                        execution_prices = self._price_map(
-                            execution_date
-                        )
-
-                        target = target.with_columns(
-                            pl.col("weight").alias("target_weight")
-                        )
-
-                        target = target.with_columns(
-                            pl.col("ticker")
-                            .replace(execution_prices)
-                            .cast(pl.Float64)
-                            .alias("price")
-                        )
-
-                        target = target.filter(
-                            pl.col("price").is_not_null()
-                        )
-
-                        current = self._current_positions(
+                    trades = (
+                        self._create_pending_trades(
                             state=state,
-                            price_map=execution_prices,
+                            signal_date=current_date,
+                            execution_date=execution_date,
                         )
+                    )
 
-                        trades = self.rebalancer.generate_trade_objects(
-                            current=current,
-                            target=target,
-                            cash=state.cash,
-                        )
-
+                    if trades:
                         pending_trades.setdefault(
                             execution_date,
-                            []
+                            [],
                         ).extend(trades)
 
-            # ---------------------------------------------------------
+            # -------------------------------------------------
             # 3. Value portfolio at today's prices
-            # ---------------------------------------------------------
-            price_map = self._price_map(current_date)
+            # -------------------------------------------------
+            price_map = self._price_map(
+                current_date
+            )
 
-            market_value = state.market_value(price_map)
-            equity = state.cash + market_value
+            market_value = state.market_value(
+                price_map
+            )
+
+            equity = (
+                state.cash
+                + market_value
+            )
 
             equity_records.append(
                 {
@@ -321,7 +335,9 @@ class BacktestEngine:
                 }
             )
 
-        equity_curve = pl.DataFrame(equity_records)
+        equity_curve = pl.DataFrame(
+            equity_records
+        )
 
         return BacktestResult(
             equity_curve=equity_curve,
