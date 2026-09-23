@@ -1,11 +1,12 @@
 import polars as pl
-
+from backtest.trade import Trade
 
 class PortfolioRebalancer:
     def calculate_trades(
         self,
         current: pl.DataFrame,
         target: pl.DataFrame,
+        cash: float = 0.0,
     ) -> pl.DataFrame:
 
         current_required = {
@@ -37,6 +38,11 @@ class PortfolioRebalancer:
 
         if target.is_empty():
             raise ValueError("Target portfolio is empty")
+        if not isinstance(cash, (int, float)):
+            raise TypeError("cash must be a number")
+
+        if cash < 0:
+            raise ValueError("cash cannot be negative")
 
         # ---------------------------------------------------------
         # 1. Calculate current portfolio market value
@@ -48,12 +54,16 @@ class PortfolioRebalancer:
             ).alias("current_value")
         )
 
-        portfolio_value = current_with_value["current_value"].sum()
+        position_value = current_with_value["current_value"].sum()
+        if position_value is None:
+            position_value = 0.0
+
+        portfolio_value = position_value + cash
 
         if portfolio_value <= 0:
             raise ValueError(
-                "Current portfolio value must be greater than 0"
-            )
+            "Total portfolio value must be greater than 0"
+        )
 
         # ---------------------------------------------------------
         # 2. Prepare current positions
@@ -193,3 +203,25 @@ class PortfolioRebalancer:
             "trade_shares",
             "action",
         ])
+    def generate_trade_objects(
+        self,
+        current: pl.DataFrame,
+        target: pl.DataFrame,
+        cash: float = 0.0,
+    ) -> list[Trade]:
+        trade_df = self.calculate_trades(
+            current,
+            target=target,
+            cash=cash,
+        )
+
+        return [
+            Trade(
+                ticker=row["ticker"],
+                action=row["action"],
+                shares=abs(row["trade_shares"]),
+                price=row["price"],
+            )
+            for row in trade_df.iter_rows(named=True)
+            if row["action"] != "HOLD"
+        ]
