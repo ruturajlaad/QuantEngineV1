@@ -1,54 +1,33 @@
-from datetime import datetime, timedelta
-from pathlib import Path
+import argparse
+from datetime import timedelta
 
 import polars as pl
 
-from config.settings import COMPANIES_FILE, PRICES_FILE
+from config.settings import (
+    COMPANIES_FILE,
+    DEFAULT_PRICE_START_DATE,
+    PRICES_FILE,
+)
 from providers.yahoo import YahooProvider
 from utils.logger import get_logger
-from config.settings import DEFAULT_PRICE_START_DATE
+
 
 logger = get_logger(__name__)
 
 provider = YahooProvider()
 
-FULL_LOAD_START_DATE = DEFAULT_PRICE_START_DATE 
+FULL_LOAD_START_DATE = DEFAULT_PRICE_START_DATE
 
-
-# ==========================================================
-# Extract
-# ==========================================================
 
 def extract() -> pl.DataFrame:
-    """
-    Read companies universe.
-    """
-
     logger.info(f"Reading companies from {COMPANIES_FILE}")
-
     return pl.read_parquet(COMPANIES_FILE)
 
 
-# ==========================================================
-# Incremental Planning
-# ==========================================================
-
 def _get_start_date() -> str:
-    """
-    Determine where the download should start.
-
-    First Run:
-        2020-01-01
-
-    Incremental:
-        latest_date + 1 day
-    """
-
     if not PRICES_FILE.exists():
-
         logger.info("prices.parquet not found.")
         logger.info("Running FULL historical download.")
-
         return FULL_LOAD_START_DATE
 
     logger.info("Existing prices.parquet found.")
@@ -60,7 +39,6 @@ def _get_start_date() -> str:
     )
 
     latest_date = prices["date"].max()
-
     next_day = latest_date + timedelta(days=1)
 
     logger.info(
@@ -71,24 +49,22 @@ def _get_start_date() -> str:
     return next_day.strftime("%Y-%m-%d")
 
 
-# ==========================================================
-# Download
-# ==========================================================
-
 def _download_all_prices(
     companies: pl.DataFrame,
     start_date: str,
     end_date: str | None = None,
 ) -> pl.DataFrame:
-    """
-    Download prices for every company.
-    """
 
     all_prices = []
 
+    failed_symbols = []
+    empty_symbols = []
+
     total = companies.height
 
-    logger.info(f"Downloading prices for {total} companies")
+    logger.info(
+        f"Downloading prices for {total} companies"
+    )
 
     for idx, company in enumerate(
         companies.iter_rows(named=True),
@@ -97,59 +73,115 @@ def _download_all_prices(
 
         symbol = company["yahoo_symbol"]
 
-        logger.info(f"[{idx}/{total}] {symbol}")
+        logger.info(
+            f"[{idx}/{total}] {symbol}"
+        )
 
         try:
-
             df = provider.download_price_history(
                 symbol=symbol,
                 start_date=start_date,
                 end_date=end_date,
             )
 
-            if not df.is_empty():
-                all_prices.append(df)
+            if df.is_empty():
+                empty_symbols.append(symbol)
+
+                logger.warning(
+                    f"{symbol}: empty dataframe returned"
+                )
+
+                continue
+
+            all_prices.append(df)
 
         except Exception as e:
+            failed_symbols.append(symbol)
 
-            logger.exception(f"{symbol} failed : {e}")
+            logger.exception(
+                f"{symbol} failed: {e}"
+            )
+
+    logger.info(
+        f"Download completed: "
+        f"{len(all_prices)} successful, "
+        f"{len(failed_symbols)} failed, "
+        f"{len(empty_symbols)} empty"
+    )
+
+    if failed_symbols:
+        logger.error(
+            "Failed symbols:"
+        )
+
+        for symbol in failed_symbols:
+            logger.error(
+                f"  - {symbol}"
+            )
+
+    if empty_symbols:
+        logger.error(
+            "Empty symbols:"
+        )
+
+        for symbol in empty_symbols:
+            logger.error(
+                f"  - {symbol}"
+            )
+
+    if failed_symbols or empty_symbols:
+
+        failure_count = (
+            len(failed_symbols)
+            + len(empty_symbols)
+        )
+
+        raise RuntimeError(
+            f"Price download incomplete: "
+            f"{failure_count} of {total} companies "
+            f"did not return data."
+        )
 
     if not all_prices:
+        raise RuntimeError(
+            "No price data downloaded."
+        )
 
-        logger.warning("No new price data downloaded.")
-
-        return pl.DataFrame()
-
-    logger.info("Concatenating downloaded data")
+    logger.info(
+        "Concatenating downloaded data"
+    )
 
     return pl.concat(all_prices)
 
 
-# ==========================================================
-# Transform
-# ==========================================================
+def transform(
+    companies: pl.DataFrame,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> pl.DataFrame:
 
-def transform(companies: pl.DataFrame) -> pl.DataFrame:
+    if start_date is None:
+        start_date = _get_start_date()
 
-    start_date = _get_start_date()
-
-    return _download_all_prices(
-        companies,
-        start_date=start_date,
+    logger.info(
+        f"Price download range: "
+        f"{start_date} -> "
+        f"{end_date or 'today'}"
     )
 
+    return _download_all_prices(
+        companies=companies,
+        start_date=start_date,
+        end_date=end_date,
+    )
 
-# ==========================================================
-# Validation
-# ==========================================================
 
 def validate(df: pl.DataFrame):
 
     if df.is_empty():
-
-        logger.info("Nothing new to validate.")
-
-        return
+        raise ValueError(
+            "Downloaded price dataframe is empty."
+        )
 
     required_columns = [
         "date",
@@ -164,66 +196,107 @@ def validate(df: pl.DataFrame):
         "updated_at",
     ]
 
-    missing = set(required_columns) - set(df.columns)
+    missing = (
+        set(required_columns)
+        - set(df.columns)
+    )
 
     if missing:
-
         raise ValueError(
-            f"Missing required columns : {missing}"
+            f"Missing required columns: {missing}"
         )
 
-    if df.select(pl.col("date").is_null().any()).item():
-        raise ValueError("Null dates found.")
+    if df.select(
+        pl.col("date")
+        .is_null()
+        .any()
+    ).item():
+        raise ValueError(
+            "Null dates found."
+        )
 
-    if df.select(pl.col("ticker").is_null().any()).item():
-        raise ValueError("Null tickers found.")
+    if df.select(
+        pl.col("ticker")
+        .is_null()
+        .any()
+    ).item():
+        raise ValueError(
+            "Null tickers found."
+        )
 
-    logger.info("Validation successful.")
+    invalid_prices = df.filter(
+        (pl.col("open") <= 0)
+        | (pl.col("high") <= 0)
+        | (pl.col("low") <= 0)
+        | (pl.col("close") <= 0)
+        | (pl.col("adj_close") <= 0)
+    )
+
+    if not invalid_prices.is_empty():
+        raise ValueError(
+            "Invalid price values found."
+        )
+
+    invalid_volume = df.filter(
+        pl.col("volume") < 0
+    )
+
+    if not invalid_volume.is_empty():
+        raise ValueError(
+            "Invalid volume values found."
+        )
+
+    logger.info(
+        "Validation successful."
+    )
 
 
-# ==========================================================
-# Storage Helpers
-# ==========================================================
+def _prepare_for_storage(
+    df: pl.DataFrame,
+) -> pl.DataFrame:
 
-def _prepare_for_storage(df: pl.DataFrame) -> pl.DataFrame:
-    """
-    Clean dataset before writing.
-    """
-
-    logger.info("Removing duplicates")
+    logger.info(
+        "Removing duplicate date/ticker rows"
+    )
 
     df = df.unique(
-        subset=["ticker", "date"],
+        subset=[
+            "ticker",
+            "date",
+        ],
         keep="last",
     )
 
-    logger.info("Sorting dataset")
-
-    df = df.sort(
-        by=["ticker", "date"]
+    logger.info(
+        "Sorting dataset"
     )
 
-    return df
+    return df.sort(
+        by=[
+            "ticker",
+            "date",
+        ]
+    )
 
 
-# ==========================================================
-# Load
-# ==========================================================
-
-def load(new_prices: pl.DataFrame):
+def load(
+    new_prices: pl.DataFrame,
+):
 
     if new_prices.is_empty():
-
-        logger.info("No new prices.")
-        logger.info("Skipping save.")
-
-        return
+        raise ValueError(
+            "No new prices to save."
+        )
 
     if PRICES_FILE.exists():
 
-        logger.info("Appending to existing dataset")
+        logger.info(
+            "Appending to existing dataset"
+        )
 
-        old_prices = pl.read_parquet(PRICES_FILE)
+        old_prices = pl.read_parquet(
+            PRICES_FILE
+        )
 
         df = pl.concat(
             [
@@ -234,7 +307,9 @@ def load(new_prices: pl.DataFrame):
 
     else:
 
-        logger.info("Creating new prices dataset")
+        logger.info(
+            "Creating new prices dataset"
+        )
 
         df = new_prices
 
@@ -245,7 +320,9 @@ def load(new_prices: pl.DataFrame):
         exist_ok=True,
     )
 
-    df.write_parquet(PRICES_FILE)
+    df.write_parquet(
+        PRICES_FILE
+    )
 
     logger.info(
         f"Saved {df.height:,} rows "
@@ -253,26 +330,61 @@ def load(new_prices: pl.DataFrame):
     )
 
 
-# ==========================================================
-# Main
-# ==========================================================
+def parse_args():
+
+    parser = argparse.ArgumentParser(
+        description="Fetch historical price data."
+    )
+
+    parser.add_argument(
+        "--start-date",
+        type=str,
+        default=None,
+        help=(
+            "Override automatic start date. "
+            "Example: 2026-09-07"
+        ),
+    )
+
+    parser.add_argument(
+        "--end-date",
+        type=str,
+        default=None,
+        help=(
+            "Optional end date. "
+            "Yahoo Finance end date is exclusive."
+        ),
+    )
+
+    return parser.parse_args()
+
 
 def main():
 
+    args = parse_args()
+
     logger.info("=" * 60)
-    logger.info("Starting Price Pipeline")
+    logger.info(
+        "Starting Price Pipeline"
+    )
     logger.info("=" * 60)
 
     companies = extract()
 
-    prices = transform(companies)
+    prices = transform(
+        companies=companies,
+        start_date=args.start_date,
+        end_date=args.end_date,
+    )
 
     validate(prices)
 
     load(prices)
 
     logger.info("=" * 60)
-    logger.info("Price Pipeline Completed Successfully")
+    logger.info(
+        "Price Pipeline Completed Successfully"
+    )
     logger.info("=" * 60)
 
 

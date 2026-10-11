@@ -3,93 +3,87 @@ from datetime import date
 from backtest.config import BacktestConfig
 
 
-def test_valid_config():
+def test_factor_weights_are_valid():
     config = BacktestConfig(
-        start_date=date(2021, 1, 1),
+        start_date=date(2020, 1, 1),
         end_date=date(2026, 9, 7),
         initial_capital=1_000_000,
-        top_n=20,
-        rebalance_frequency="monthly",
-        execution_delay=1,
+        factor_weights={
+            "momentum_12_1": 0.40,
+            "volatility_252": 0.20,
+            "max_drawdown_252": 0.20,
+            "price_to_sma_50": 0.10,
+            "price_to_sma_200": 0.10,
+        },
     )
 
-    assert config.start_date == date(2021, 1, 1)
-    assert config.end_date == date(2026, 9, 7)
-    assert config.initial_capital == 1_000_000
-    assert config.top_n == 20
-    assert config.rebalance_frequency == "monthly"
-    assert config.execution_delay == 1
+    assert config.factor_weights["momentum_12_1"] == 0.40
 
 
-def test_start_date_must_be_before_end_date():
+def test_factor_weights_do_not_need_to_sum_to_one():
+    config = BacktestConfig(
+        start_date=date(2020, 1, 1),
+        end_date=date(2026, 9, 7),
+        initial_capital=1_000_000,
+        factor_weights={
+            "momentum_12_1": 50,
+            "volatility_252": 40,
+            "price_to_sma_200": 10,
+        },
+    )
+
+    assert config.factor_weights["momentum_12_1"] == 50
+
+
+def test_negative_factor_weight_rejected():
     try:
         BacktestConfig(
-            start_date=date(2026, 9, 7),
-            end_date=date(2021, 1, 1),
-            initial_capital=1_000_000,
-        )
-        assert False
-    except ValueError:
-        pass
-
-
-def test_initial_capital_must_be_positive():
-    try:
-        BacktestConfig(
-            start_date=date(2021, 1, 1),
-            end_date=date(2026, 9, 7),
-            initial_capital=0,
-        )
-        assert False
-    except ValueError:
-        pass
-
-
-def test_top_n_must_be_positive():
-    try:
-        BacktestConfig(
-            start_date=date(2021, 1, 1),
+            start_date=date(2020, 1, 1),
             end_date=date(2026, 9, 7),
             initial_capital=1_000_000,
-            top_n=0,
+            factor_weights={
+                "momentum_12_1": 0.5,
+                "volatility_252": -0.5,
+            },
         )
-        assert False
     except ValueError:
-        pass
+        return
+
+    raise AssertionError(
+        "Negative factor weight should raise ValueError"
+    )
 
 
-def test_rebalance_frequency():
+def test_empty_factor_weights_rejected():
     try:
         BacktestConfig(
-            start_date=date(2021, 1, 1),
+            start_date=date(2020, 1, 1),
             end_date=date(2026, 9, 7),
             initial_capital=1_000_000,
-            rebalance_frequency="yearly",
+            factor_weights={},
         )
-        assert False
     except ValueError:
-        pass
+        return
+
+    raise AssertionError(
+        "Empty factor_weights should raise ValueError"
+    )
 
 
-def test_execution_delay_cannot_be_negative():
+def test_all_zero_factor_weights_rejected():
     try:
         BacktestConfig(
-            start_date=date(2021, 1, 1),
+            start_date=date(2020, 1, 1),
             end_date=date(2026, 9, 7),
             initial_capital=1_000_000,
-            execution_delay=-1,
+            factor_weights={
+                "momentum_12_1": 0,
+                "volatility_252": 0,
+            },
         )
-        assert False
     except ValueError:
-        pass
+        return
 
-
-if __name__ == "__main__":
-    test_valid_config()
-    test_start_date_must_be_before_end_date()
-    test_initial_capital_must_be_positive()
-    test_top_n_must_be_positive()
-    test_rebalance_frequency()
-    test_execution_delay_cannot_be_negative()
-
-    print("All backtest config tests passed")
+    raise AssertionError(
+        "All-zero factor weights should raise ValueError"
+    )

@@ -9,6 +9,7 @@ from backtest.result import BacktestResult
 from backtest.scheduler import RebalanceScheduler
 from backtest.trade import Trade
 from portfolio.rebalancer import PortfolioRebalancer
+from backtest.calendar import MarketCalendar
 
 
 class BacktestEngine:
@@ -90,6 +91,9 @@ class BacktestEngine:
 
         self.scheduler = RebalanceScheduler(
             config.rebalance_frequency
+        )
+        self.market_calendar = MarketCalendar(
+            "NSE"
         )
 
     def _price_map(
@@ -215,18 +219,31 @@ class BacktestEngine:
         )
 
     def run(self) -> BacktestResult:
-        trading_dates = (
+        calendar_dates = self.market_calendar.trading_dates(
+            start_date=self.config.start_date,
+            end_date=self.config.end_date,
+        )
+
+        price_dates = set(
             self.prices
             .filter(
                 (pl.col("date") >= self.config.start_date)
-                & (pl.col("date") <= self.config.end_date)
+                & (
+                    pl.col("date")
+                    <= self.config.end_date
+                )
             )
             .select("date")
             .unique()
-            .sort("date")
             .get_column("date")
             .to_list()
         )
+
+        trading_dates = [
+            trading_date
+            for trading_date in calendar_dates
+            if trading_date in price_dates
+        ]
 
         if not trading_dates:
             raise ValueError(
@@ -270,10 +287,68 @@ class BacktestEngine:
                     current_date
                 )
 
-                state = self.execution_engine.execute(
-                    state=state,
-                    trades=trades,
-                )
+                try:
+                    state = self.execution_engine.execute(
+                        state=state,
+                        trades=trades,
+                    )
+
+                except ValueError as e:
+                    print("\n" + "=" * 70)
+                    print("BACKTEST EXECUTION FAILURE")
+                    print("=" * 70)
+
+                    print(f"Execution date: {current_date}")
+                    print(f"Cash available: ₹{state.cash:,.2f}")
+
+                    print("\nPositions:")
+                    for ticker, shares in state.positions.items():
+                        print(
+                            f"  {ticker}: "
+                            f"{shares:.4f} shares"
+                        )
+
+                    print("\nPending trades:")
+
+                    total_buys = 0.0
+                    total_sells = 0.0
+
+                    for trade in trades:
+                        print(
+                            f"  {trade.action:4s} "
+                            f"{trade.ticker:15s} "
+                            f"shares={trade.shares:.4f} "
+                            f"price=₹{trade.price:.2f} "
+                            f"value=₹{trade.value:,.2f}"
+                        )
+
+                        if trade.action == "BUY":
+                            total_buys += trade.value
+
+                        elif trade.action == "SELL":
+                            total_sells += trade.value
+
+                    print(
+                        f"\nTotal BUY value:  "
+                        f"₹{total_buys:,.2f}"
+                    )
+
+                    print(
+                        f"Total SELL value: "
+                        f"₹{total_sells:,.2f}"
+                    )
+
+                    print(
+                        f"Net required cash: "
+                        f"₹{total_buys - total_sells:,.2f}"
+                    )
+
+                    print("\nOriginal error:")
+                    print(e)
+
+                    print("=" * 70)
+
+                    raise
 
                 all_trades.extend(trades)
 

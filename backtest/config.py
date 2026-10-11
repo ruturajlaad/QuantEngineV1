@@ -10,6 +10,15 @@ class BacktestConfig:
     top_n: int = 20
     rebalance_frequency: str = "monthly"
     execution_delay: int = 1
+    factor_weights: dict[str, float] | None = None
+    required_factors: list[str] | None = None
+
+    VALID_FREQUENCIES = {
+        "daily",
+        "weekly",
+        "monthly",
+        "quarterly",
+    }
 
     def __post_init__(self):
         if not isinstance(self.start_date, date):
@@ -23,43 +32,116 @@ class BacktestConfig:
                 "start_date must be before end_date"
             )
 
-        if not isinstance(self.initial_capital, (int, float)):
+        if (
+            not isinstance(self.initial_capital, (int, float))
+            or self.initial_capital <= 0
+        ):
+            raise ValueError(
+                "initial_capital must be positive"
+            )
+
+        if (
+            not isinstance(self.top_n, int)
+            or isinstance(self.top_n, bool)
+            or self.top_n <= 0
+        ):
+            raise ValueError(
+                "top_n must be a positive integer"
+            )
+
+        if self.rebalance_frequency not in self.VALID_FREQUENCIES:
+            raise ValueError(
+                f"Invalid rebalance_frequency: "
+                f"{self.rebalance_frequency}"
+            )
+
+        if (
+            not isinstance(self.execution_delay, int)
+            or isinstance(self.execution_delay, bool)
+            or self.execution_delay < 0
+        ):
+            raise ValueError(
+                "execution_delay must be a non-negative integer"
+            )
+
+        if self.factor_weights is not None:
+            self._validate_factor_weights()
+
+        if self.required_factors is not None:
+            self._validate_required_factors()
+
+    def _validate_factor_weights(self):
+        if not isinstance(self.factor_weights, dict):
             raise TypeError(
-                "initial_capital must be a number"
+                "factor_weights must be a dictionary"
             )
 
-        if self.initial_capital <= 0:
+        if not self.factor_weights:
             raise ValueError(
-                "initial_capital must be greater than 0"
+                "factor_weights cannot be empty"
             )
 
-        if not isinstance(self.top_n, int):
-            raise TypeError("top_n must be an integer")
+        total_weight = 0.0
 
-        if self.top_n <= 0:
+        for factor, weight in self.factor_weights.items():
+
+            if not isinstance(factor, str) or not factor.strip():
+                raise ValueError(
+                    "Factor names must be non-empty strings"
+                )
+
+            if (
+                not isinstance(weight, (int, float))
+                or isinstance(weight, bool)
+            ):
+                raise TypeError(
+                    f"Weight for {factor} must be numeric"
+                )
+
+            if weight < 0:
+                raise ValueError(
+                    f"Weight for {factor} cannot be negative"
+                )
+
+            total_weight += weight
+
+        if total_weight <= 0:
             raise ValueError(
-                "top_n must be greater than 0"
+                "At least one factor weight must be greater than zero"
             )
 
-        allowed_frequencies = {
-            "daily",
-            "weekly",
-            "monthly",
-            "quarterly",
-        }
-
-        if self.rebalance_frequency not in allowed_frequencies:
-            raise ValueError(
-                f"rebalance_frequency must be one of "
-                f"{sorted(allowed_frequencies)}"
-            )
-
-        if not isinstance(self.execution_delay, int):
+    def _validate_required_factors(self):
+        if not isinstance(self.required_factors, list):
             raise TypeError(
-                "execution_delay must be an integer"
+                "required_factors must be a list"
             )
 
-        if self.execution_delay < 0:
+        if not self.required_factors:
             raise ValueError(
-                "execution_delay cannot be negative"
+                "required_factors cannot be empty"
             )
+
+        if len(self.required_factors) != len(
+            set(self.required_factors)
+        ):
+            raise ValueError(
+                "required_factors cannot contain duplicates"
+            )
+
+        for factor in self.required_factors:
+
+            if not isinstance(factor, str) or not factor.strip():
+                raise ValueError(
+                    "Required factor names must be non-empty strings"
+                )
+
+            if self.factor_weights is None:
+                raise ValueError(
+                    "required_factors requires factor_weights"
+                )
+
+            if factor not in self.factor_weights:
+                raise ValueError(
+                    f"Required factor '{factor}' "
+                    f"must exist in factor_weights"
+                )

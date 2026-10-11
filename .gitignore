@@ -32,8 +32,7 @@ dist/
 .env
 
 # Generated Data
-data/processed/*.parquet
-data/processed/factors/*.parquet
+data/processed/
 data/reports/
 
 # Python cache

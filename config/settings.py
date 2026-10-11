@@ -26,3 +26,13 @@ FACTORS_DIR = PROCESSED_DATA_DIR / "factors"
 MOMENTUM_FILE = FACTORS_DIR / "momentum.parquet"
 RISK_FILE = FACTORS_DIR / "risk.parquet"
 TREND_FILE = FACTORS_DIR / "trend.parquet"
+
+SCORES_FILE = PROCESSED_DATA_DIR / "scores.parquet"
+
+
+
+BENCHMARKS_DIR = RAW_DATA_DIR / "benchmarks"
+
+NIFTY50_FILE = PROCESSED_DATA_DIR / "benchmarks" / "nifty50.parquet"
+
+NIFTY50_SYMBOL = "^NSEI"

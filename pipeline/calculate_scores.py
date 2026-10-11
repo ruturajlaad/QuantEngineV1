@@ -4,6 +4,7 @@ from config.settings import (
     MOMENTUM_FILE,
     RISK_FILE,
     TREND_FILE,
+    SCORES_FILE,
 )
 
 from factors.assembler import FactorAssembler
@@ -105,6 +106,20 @@ def main():
     factors = normalize_factors(factors)
 
     factors = calculate_composite_score(factors)
+
+    SCORES_FILE.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    factors.write_parquet(
+        SCORES_FILE
+    )
+
+    logger.info(
+        f"Saved {factors.height:,} scored rows "
+        f"to {SCORES_FILE}"
+    )
 
     logger.info(
         "Factor scoring completed"
