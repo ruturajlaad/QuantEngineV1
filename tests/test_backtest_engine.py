@@ -23,8 +23,8 @@ def test_engine_tracks_dates():
             date(2026, 1, 1),
             date(2026, 1, 2),
             date(2026, 1, 2),
-            date(2026, 1, 3),
-            date(2026, 1, 3),
+            date(2026, 1, 5),
+            date(2026, 1, 5),
         ],
         "ticker": [
             "TCS",
@@ -50,8 +50,8 @@ def test_engine_tracks_dates():
             date(2026, 1, 1),
             date(2026, 1, 2),
             date(2026, 1, 2),
-            date(2026, 1, 3),
-            date(2026, 1, 3),
+            date(2026, 1, 5),
+            date(2026, 1, 5),
         ],
         "ticker": [
             "TCS",
@@ -73,7 +73,7 @@ def test_engine_tracks_dates():
 
     config = BacktestConfig(
         start_date=date(2026, 1, 1),
-        end_date=date(2026, 1, 3),
+        end_date=date(2026, 1, 5),
         initial_capital=1_000_000.0,
         execution_delay=1,
     )
@@ -93,7 +93,7 @@ def test_engine_tracks_dates():
     assert result.equity_curve["date"].to_list() == [
         date(2026, 1, 1),
         date(2026, 1, 2),
-        date(2026, 1, 3),
+        date(2026, 1, 5),
     ]
 
 
@@ -104,8 +104,8 @@ def test_engine_executes_initial_rebalance():
             date(2026, 1, 1),
             date(2026, 1, 2),
             date(2026, 1, 2),
-            date(2026, 1, 3),
-            date(2026, 1, 3),
+            date(2026, 1, 5),
+            date(2026, 1, 5),
         ],
         "ticker": [
             "TCS",
@@ -142,7 +142,7 @@ def test_engine_executes_initial_rebalance():
 
     config = BacktestConfig(
         start_date=date(2026, 1, 1),
-        end_date=date(2026, 1, 3),
+        end_date=date(2026, 1, 5),
         initial_capital=1_000_000.0,
         execution_delay=1,
     )
@@ -264,7 +264,7 @@ def test_execution_delay_does_not_execute_on_signal_date():
         "date": [
             date(2026, 1, 1),
             date(2026, 1, 2),
-            date(2026, 1, 3),
+            date(2026, 1, 5),
         ],
         "ticker": [
             "TCS",
@@ -292,7 +292,7 @@ def test_execution_delay_does_not_execute_on_signal_date():
 
     config = BacktestConfig(
         start_date=date(2026, 1, 1),
-        end_date=date(2026, 1, 3),
+        end_date=date(2026, 1, 5),
         initial_capital=1_000_000.0,
         top_n=1,
         execution_delay=1,
@@ -352,7 +352,130 @@ def test_execution_delay_does_not_execute_on_signal_date():
         result.final_state.positions["TCS"] - expected_shares
     ) < 1e-6
 
+def test_engine_records_portfolio_history():
 
+    prices = pl.DataFrame({
+        "date": [
+            date(2026, 1, 1),
+            date(2026, 1, 2),
+            date(2026, 1, 5),
+        ],
+        "ticker": [
+            "TCS",
+            "TCS",
+            "TCS",
+        ],
+        "adj_close": [
+            100.0,
+            110.0,
+            120.0,
+        ],
+    })
+
+    scores = pl.DataFrame({
+        "date": [
+            date(2026, 1, 1),
+        ],
+        "ticker": [
+            "TCS",
+        ],
+        "composite_score": [
+            1.0,
+        ],
+    })
+
+    config = BacktestConfig(
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 1, 5),
+        initial_capital=1_000_000.0,
+        top_n=1,
+        execution_delay=1,
+    )
+
+    engine = BacktestEngine(
+        config=config,
+        prices=prices,
+        scores=scores,
+        strategy=TopNStrategy(n=1),
+        portfolio_builder=EqualWeightPortfolio(),
+    )
+
+    result = engine.run()
+
+    portfolio = result.portfolio_history
+
+    assert portfolio is not None
+
+    assert portfolio.columns == [
+        "date",
+        "ticker",
+        "shares",
+        "price",
+        "market_value",
+        "portfolio_equity",
+        "weight",
+    ]
+
+    # No position exists on the signal date.
+    assert portfolio.filter(
+        pl.col("date") == date(2026, 1, 1)
+    ).height == 0
+
+    # Position exists after execution on Jan 2.
+    jan_2 = portfolio.filter(
+        pl.col("date") == date(2026, 1, 2)
+    )
+
+    assert jan_2.height == 1
+    assert jan_2["ticker"][0] == "TCS"
+
+    expected_shares = 1_000_000.0 / 110.0
+
+    assert abs(
+        jan_2["shares"][0] - expected_shares
+    ) < 1e-6
+
+    assert abs(
+        jan_2["price"][0] - 110.0
+    ) < 1e-12
+
+    assert abs(
+        jan_2["market_value"][0] - 1_000_000.0
+    ) < 1e-6
+
+    assert abs(
+        jan_2["portfolio_equity"][0] - 1_000_000.0
+    ) < 1e-6
+
+    assert abs(
+        jan_2["weight"][0] - 1.0
+    ) < 1e-12
+
+    # Position is marked to market on Jan 5.
+    jan_5 = portfolio.filter(
+        pl.col("date") == date(2026, 1, 5)
+    )
+
+    assert jan_5.height == 1
+
+    assert abs(
+        jan_5["price"][0] - 120.0
+    ) < 1e-12
+
+    assert abs(
+        jan_5["market_value"][0]
+        - expected_shares * 120.0
+    ) < 1e-6
+
+    assert abs(
+        jan_5["portfolio_equity"][0]
+        - expected_shares * 120.0
+    ) < 1e-6
+
+    assert abs(
+        jan_5["weight"][0] - 1.0
+    ) < 1e-12
+    
 if __name__ == "__main__":
     test_engine_tracks_dates()
     test_engine_executes_initial_rebalance()

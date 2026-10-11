@@ -56,10 +56,26 @@ def test_empty_equity_curve():
         assert False, "Expected ValueError"
     except ValueError:
         pass
+def test_portfolio_history_is_optional():
+    equity_curve = pl.DataFrame({
+        "date": ["2026-01-01"],
+        "equity": [1_000_000.0],
+    })
 
+    result = BacktestResult(
+        equity_curve=equity_curve,
+        trades=[],
+        final_state=PortfolioState(
+            cash=1_000_000.0,
+            positions={},
+        ),
+    )
+
+    assert result.portfolio_history is None
 
 if __name__ == "__main__":
     test_final_equity()
     test_empty_equity_curve()
+    test_portfolio_history_is_optional()
 
     print("All backtest result tests passed")

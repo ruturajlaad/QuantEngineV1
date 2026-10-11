@@ -137,6 +137,37 @@ class PerformanceAnalyzer:
             )
         )
 
+    def normalized_equity_curve(self) -> pl.DataFrame:
+        """
+        Return the portfolio equity curve normalized to 1.0
+        at the beginning of the backtest.
+
+        Returns:
+            Polars DataFrame with:
+                date
+                normalized_equity
+        """
+        equity_curve = self.equity_curve.select([
+            "date",
+            "equity",
+        ])
+
+        initial_equity = equity_curve["equity"][0]
+
+        if initial_equity <= 0:
+            raise ValueError(
+                "Initial equity must be positive"
+            )
+
+        return equity_curve.with_columns(
+            (
+                pl.col("equity") / initial_equity
+            ).alias("normalized_equity")
+        ).select([
+            "date",
+            "normalized_equity",
+        ])
+
     # ==========================================================
     # BENCHMARK ALIGNMENT
     # ==========================================================

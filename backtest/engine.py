@@ -2,6 +2,7 @@ from datetime import date
 
 import polars as pl
 
+from backtest.executed_trade import ExecutedTrade
 from backtest.config import BacktestConfig
 from backtest.execution import ExecutionEngine
 from backtest.portfolio_state import PortfolioState
@@ -263,6 +264,7 @@ class BacktestEngine:
         )
 
         all_trades: list[Trade] = []
+        executed_trades: list[ExecutedTrade] = []
 
         pending_trades: dict[
             date,
@@ -270,6 +272,7 @@ class BacktestEngine:
         ] = {}
 
         equity_records = []
+        portfolio_records = []
 
         date_to_index = {
             trading_date: index
@@ -351,6 +354,13 @@ class BacktestEngine:
                     raise
 
                 all_trades.extend(trades)
+                executed_trades.extend(
+                ExecutedTrade(
+                        date=current_date,
+                        trade=trade,
+                    )
+                    for trade in trades
+                )
 
             # -------------------------------------------------
             # 2. Generate signal only on rebalance dates
@@ -388,18 +398,9 @@ class BacktestEngine:
             # -------------------------------------------------
             # 3. Value portfolio at today's prices
             # -------------------------------------------------
-            price_map = self._price_map(
-                current_date
-            )
-
-            market_value = state.market_value(
-                price_map
-            )
-
-            equity = (
-                state.cash
-                + market_value
-            )
+            price_map = self._price_map(current_date)
+            market_value = state.market_value(price_map)
+            equity = state.cash + market_value
 
             equity_records.append(
                 {
@@ -410,12 +411,45 @@ class BacktestEngine:
                 }
             )
 
+            for ticker, shares in state.positions.items():
+                price = price_map[ticker]
+                position_market_value = shares * price
+                weight = position_market_value / equity
+
+                portfolio_records.append(
+                    {
+                        "date": current_date,
+                        "ticker": ticker,
+                        "shares": shares,
+                        "price": price,
+                        "market_value": position_market_value,
+                        "portfolio_equity": equity,
+                        "weight": weight,
+                    }
+                )
+
         equity_curve = pl.DataFrame(
             equity_records
         )
+
+
+        portfolio_history = pl.DataFrame(
+        portfolio_records,
+        schema={
+            "date": pl.Date,
+            "ticker": pl.String,
+            "shares": pl.Float64,
+            "price": pl.Float64,
+            "market_value": pl.Float64,
+            "portfolio_equity": pl.Float64,
+            "weight": pl.Float64,
+        },
+    )
 
         return BacktestResult(
             equity_curve=equity_curve,
             trades=all_trades,
             final_state=state,
+            executed_trades=executed_trades,
+            portfolio_history=portfolio_history,
         )

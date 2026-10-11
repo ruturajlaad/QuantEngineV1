@@ -125,11 +125,42 @@ def test_summary():
     assert "worst_day" in summary
 
 
+def test_normalized_equity_curve():
+
+    result = make_result([
+        1000.0,
+        1100.0,
+        1250.0,
+    ])
+
+    analyzer = PerformanceAnalyzer(result)
+
+    normalized = analyzer.normalized_equity_curve()
+
+    assert normalized.columns == [
+        "date",
+        "normalized_equity",
+    ]
+
+    assert abs(
+        normalized["normalized_equity"][0] - 1.0
+    ) < 1e-12
+
+    assert abs(
+        normalized["normalized_equity"][1] - 1.1
+    ) < 1e-12
+
+    assert abs(
+        normalized["normalized_equity"][2] - 1.25
+    ) < 1e-12
+
+
 if __name__ == "__main__":
     test_total_return()
     test_daily_returns()
     test_maximum_drawdown()
     test_best_and_worst_day()
     test_summary()
+    test_normalized_equity_curve()
 
     print("All analytics tests passed")
