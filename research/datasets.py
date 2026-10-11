@@ -193,3 +193,40 @@ class ResearchDatasets:
             ])
             .sort(["date", "ticker"])
         )
+
+
+    def top_holdings(self, n: int = 5) -> pl.DataFrame:
+        if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
+            raise ValueError("n must be a positive integer")
+
+        exposure = self.portfolio_exposure()
+
+        return (
+            exposure
+            .with_columns(
+                pl.col("weight")
+                .rank(
+                    method="ordinal",
+                    descending=True,
+                )
+                .over("date")
+                .alias("rank")
+            )
+            .filter(pl.col("rank") <= n)
+            .sort(["date", "rank", "ticker"])
+        )
+
+    def concentration(self) -> pl.DataFrame:
+        exposure = self.portfolio_exposure()
+
+        return (
+            exposure
+            .group_by("date")
+            .agg(
+                pl.col("weight")
+                .pow(2)
+                .sum()
+                .alias("hhi")
+            )
+            .sort("date")
+        )   
