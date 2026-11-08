@@ -1,14 +1,19 @@
+
+import math
 from dataclasses import dataclass, field
 
 
 @dataclass
 class PortfolioState:
     cash: float
-    positions: dict[str, float] = field(default_factory=dict)
+    positions: dict[str, int] = field(default_factory=dict)
 
     def __post_init__(self):
-        if not isinstance(self.cash, (int, float)):
+        if isinstance(self.cash, bool) or not isinstance(self.cash, (int, float)):
             raise TypeError("cash must be a number")
+
+        if not math.isfinite(self.cash):
+            raise ValueError("cash must be finite")
 
         if self.cash < 0:
             raise ValueError("cash cannot be negative")
@@ -20,9 +25,12 @@ class PortfolioState:
             if not isinstance(ticker, str):
                 raise TypeError("position ticker must be a string")
 
-            if not isinstance(shares, (int, float)):
+            if not ticker:
+                raise ValueError("position ticker cannot be empty")
+
+            if isinstance(shares, bool) or not isinstance(shares, int):
                 raise TypeError(
-                    f"shares for {ticker} must be a number"
+                    f"shares for {ticker} must be an integer"
                 )
 
             if shares < 0:
@@ -51,9 +59,14 @@ class PortfolioState:
 
             price = prices[ticker]
 
-            if not isinstance(price, (int, float)):
+            if isinstance(price, bool) or not isinstance(price, (int, float)):
                 raise TypeError(
                     f"Price for {ticker} must be a number"
+                )
+
+            if not math.isfinite(price):
+                raise ValueError(
+                    f"Price for {ticker} must be finite"
                 )
 
             if price < 0:

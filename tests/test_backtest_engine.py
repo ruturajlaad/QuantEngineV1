@@ -1,3 +1,4 @@
+
 from datetime import date
 
 import polars as pl
@@ -157,42 +158,37 @@ def test_engine_executes_initial_rebalance():
 
     result = engine.run()
 
-    expected_tcs_shares = 1_000_000.0 / 2 / 3100.0
-    expected_infy_shares = 1_000_000.0 / 2 / 1550.0
+    # Execution takes place on Jan 2.
+    # TCS: floor(500,000 / 3,100) = 161
+    # INFY: floor(500,000 / 1,550) = 322
 
-    assert abs(
-        result.final_state.positions["TCS"] - expected_tcs_shares
-    ) < 1e-6
+    assert result.final_state.positions["TCS"] == 161
+    assert result.final_state.positions["INFY"] == 322
 
-    assert abs(
-        result.final_state.positions["INFY"] - expected_infy_shares
-    ) < 1e-6
+    # Each position costs ₹4,99,100.
+    # Total invested = ₹9,98,200.
+    # Remaining cash = ₹1,800.
 
-    assert abs(result.final_state.cash) < 1e-6
+    assert result.final_state.cash == 1_800.0
 
     assert len(result.trades) == 2
+
+    assert all(
+        isinstance(trade.shares, int)
+        for trade in result.trades
+    )
 
 
 def test_engine_rejects_missing_price_columns():
     prices = pl.DataFrame({
-        "date": [
-            date(2026, 1, 1),
-        ],
-        "ticker": [
-            "TCS",
-        ],
+        "date": [date(2026, 1, 1)],
+        "ticker": ["TCS"],
     })
 
     scores = pl.DataFrame({
-        "date": [
-            date(2026, 1, 1),
-        ],
-        "ticker": [
-            "TCS",
-        ],
-        "composite_score": [
-            0.9,
-        ],
+        "date": [date(2026, 1, 1)],
+        "ticker": ["TCS"],
+        "composite_score": [0.9],
     })
 
     config = BacktestConfig(
@@ -218,24 +214,14 @@ def test_engine_rejects_missing_price_columns():
 
 def test_engine_rejects_missing_score_columns():
     prices = pl.DataFrame({
-        "date": [
-            date(2026, 1, 1),
-        ],
-        "ticker": [
-            "TCS",
-        ],
-        "adj_close": [
-            3000.0,
-        ],
+        "date": [date(2026, 1, 1)],
+        "ticker": ["TCS"],
+        "adj_close": [3000.0],
     })
 
     scores = pl.DataFrame({
-        "date": [
-            date(2026, 1, 1),
-        ],
-        "ticker": [
-            "TCS",
-        ],
+        "date": [date(2026, 1, 1)],
+        "ticker": ["TCS"],
     })
 
     config = BacktestConfig(
@@ -279,15 +265,9 @@ def test_execution_delay_does_not_execute_on_signal_date():
     })
 
     scores = pl.DataFrame({
-        "date": [
-            date(2026, 1, 1),
-        ],
-        "ticker": [
-            "TCS",
-        ],
-        "composite_score": [
-            1.0,
-        ],
+        "date": [date(2026, 1, 1)],
+        "ticker": ["TCS"],
+        "composite_score": [1.0],
     })
 
     config = BacktestConfig(
@@ -298,59 +278,34 @@ def test_execution_delay_does_not_execute_on_signal_date():
         execution_delay=1,
     )
 
-    strategy = TopNStrategy(n=1)
-    portfolio_builder = EqualWeightPortfolio()
-
     engine = BacktestEngine(
         config=config,
         prices=prices,
         scores=scores,
-        strategy=strategy,
-        portfolio_builder=portfolio_builder,
+        strategy=TopNStrategy(n=1),
+        portfolio_builder=EqualWeightPortfolio(),
     )
 
     result = engine.run()
 
-    # ---------------------------------------------------------
     # Signal date: Jan 1
-    # ---------------------------------------------------------
-    # The trade must NOT execute on the signal date.
-    assert abs(
-        result.equity_curve["cash"][0] - 1_000_000.0
-    ) < 1e-6
+    # No trade should execute on the signal date.
 
-    assert abs(
-        result.equity_curve["market_value"][0]
-    ) < 1e-6
+    assert result.equity_curve["cash"][0] == 1_000_000.0
+    assert result.equity_curve["market_value"][0] == 0.0
+    assert result.equity_curve["equity"][0] == 1_000_000.0
 
-    assert abs(
-        result.equity_curve["equity"][0] - 1_000_000.0
-    ) < 1e-6
-
-    # ---------------------------------------------------------
     # Execution date: Jan 2
-    # ---------------------------------------------------------
-    # The trade executes one trading day after the signal.
-    assert abs(
-        result.equity_curve["cash"][1]
-    ) < 1e-6
+    # 9,090 shares x ₹110 = ₹9,99,900.
+    # ₹100 remains as cash.
 
-    assert abs(
-        result.equity_curve["market_value"][1] - 1_000_000.0
-    ) < 1e-6
+    assert result.equity_curve["cash"][1] == 100.0
+    assert result.equity_curve["market_value"][1] == 999_900.0
+    assert result.equity_curve["equity"][1] == 1_000_000.0
 
-    assert abs(
-        result.equity_curve["equity"][1] - 1_000_000.0
-    ) < 1e-6
+    assert result.final_state.positions["TCS"] == 9_090
+    assert result.final_state.cash == 100.0
 
-    # ---------------------------------------------------------
-    # Final position
-    # ---------------------------------------------------------
-    expected_shares = 1_000_000.0 / 110.0
-
-    assert abs(
-        result.final_state.positions["TCS"] - expected_shares
-    ) < 1e-6
 
 def test_engine_records_portfolio_history():
 
@@ -373,15 +328,9 @@ def test_engine_records_portfolio_history():
     })
 
     scores = pl.DataFrame({
-        "date": [
-            date(2026, 1, 1),
-        ],
-        "ticker": [
-            "TCS",
-        ],
-        "composite_score": [
-            1.0,
-        ],
+        "date": [date(2026, 1, 1)],
+        "ticker": ["TCS"],
+        "composite_score": [1.0],
     })
 
     config = BacktestConfig(
@@ -416,6 +365,8 @@ def test_engine_records_portfolio_history():
         "weight",
     ]
 
+    assert portfolio.schema["shares"] == pl.Int64
+
     # No position exists on the signal date.
     assert portfolio.filter(
         pl.col("date") == date(2026, 1, 1)
@@ -428,27 +379,16 @@ def test_engine_records_portfolio_history():
 
     assert jan_2.height == 1
     assert jan_2["ticker"][0] == "TCS"
+    assert jan_2["shares"][0] == 9_090
+    assert jan_2["price"][0] == 110.0
 
-    expected_shares = 1_000_000.0 / 110.0
+    assert jan_2["market_value"][0] == 999_900.0
+    assert jan_2["portfolio_equity"][0] == 1_000_000.0
 
-    assert abs(
-        jan_2["shares"][0] - expected_shares
-    ) < 1e-6
-
-    assert abs(
-        jan_2["price"][0] - 110.0
-    ) < 1e-12
+    expected_jan_2_weight = 999_900.0 / 1_000_000.0
 
     assert abs(
-        jan_2["market_value"][0] - 1_000_000.0
-    ) < 1e-6
-
-    assert abs(
-        jan_2["portfolio_equity"][0] - 1_000_000.0
-    ) < 1e-6
-
-    assert abs(
-        jan_2["weight"][0] - 1.0
+        jan_2["weight"][0] - expected_jan_2_weight
     ) < 1e-12
 
     # Position is marked to market on Jan 5.
@@ -457,30 +397,28 @@ def test_engine_records_portfolio_history():
     )
 
     assert jan_5.height == 1
+    assert jan_5["shares"][0] == 9_090
+    assert jan_5["price"][0] == 120.0
+
+    expected_market_value = 9_090 * 120.0
+    expected_equity = expected_market_value + 100.0
+
+    assert jan_5["market_value"][0] == expected_market_value
+    assert jan_5["portfolio_equity"][0] == expected_equity
+
+    expected_jan_5_weight = expected_market_value / expected_equity
 
     assert abs(
-        jan_5["price"][0] - 120.0
+        jan_5["weight"][0] - expected_jan_5_weight
     ) < 1e-12
 
-    assert abs(
-        jan_5["market_value"][0]
-        - expected_shares * 120.0
-    ) < 1e-6
 
-    assert abs(
-        jan_5["portfolio_equity"][0]
-        - expected_shares * 120.0
-    ) < 1e-6
-
-    assert abs(
-        jan_5["weight"][0] - 1.0
-    ) < 1e-12
-    
 if __name__ == "__main__":
     test_engine_tracks_dates()
     test_engine_executes_initial_rebalance()
     test_engine_rejects_missing_price_columns()
     test_engine_rejects_missing_score_columns()
     test_execution_delay_does_not_execute_on_signal_date()
+    test_engine_records_portfolio_history()
 
     print("All backtest engine tests passed")

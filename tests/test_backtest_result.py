@@ -1,3 +1,4 @@
+
 import polars as pl
 
 from backtest.result import BacktestResult
@@ -21,7 +22,7 @@ def test_final_equity():
     final_state = PortfolioState(
         cash=25_000.0,
         positions={
-            "TCS": 100.0,
+            "TCS": 100,
         },
     )
 
@@ -56,6 +57,8 @@ def test_empty_equity_curve():
         assert False, "Expected ValueError"
     except ValueError:
         pass
+
+
 def test_portfolio_history_is_optional():
     equity_curve = pl.DataFrame({
         "date": ["2026-01-01"],
@@ -72,6 +75,7 @@ def test_portfolio_history_is_optional():
     )
 
     assert result.portfolio_history is None
+
 
 if __name__ == "__main__":
     test_final_equity()

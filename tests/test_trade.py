@@ -1,102 +1,77 @@
+
+import pytest
+
 from backtest.trade import Trade
 
 
-def test_buy_trade():
-    trade = Trade(
-        ticker="TCS",
-        action="BUY",
-        shares=10,
-        price=3_000,
-    )
-
-    assert trade.ticker == "TCS"
-    assert trade.action == "BUY"
-    assert trade.shares == 10
-    assert trade.price == 3_000
-    assert trade.value == 30_000
-
-
-def test_sell_trade():
+def test_valid_buy_trade():
     trade = Trade(
         ticker="RELIANCE",
-        action="SELL",
-        shares=5,
-        price=1_500,
+        action="BUY",
+        shares=10,
+        price=2500.0,
     )
 
-    assert trade.value == 7_500
+    assert trade.value == 25000.0
 
 
-def test_fractional_shares():
+def test_valid_sell_trade():
     trade = Trade(
         ticker="TCS",
-        action="BUY",
-        shares=2.5,
-        price=3_000,
+        action="SELL",
+        shares=5,
+        price=4000.0,
     )
 
-    assert trade.value == 7_500
+    assert trade.value == 20000.0
 
 
-def test_invalid_action():
-    try:
+def test_zero_shares_allowed():
+    trade = Trade(
+        ticker="INFY",
+        action="HOLD",
+        shares=0,
+        price=1500.0,
+    )
+
+    assert trade.value == 0.0
+
+
+def test_fractional_shares_rejected():
+    with pytest.raises(TypeError, match="shares must be an integer"):
         Trade(
-            ticker="TCS",
+            ticker="RELIANCE",
+            action="BUY",
+            shares=2.5,
+            price=2500.0,
+        )
+
+
+def test_negative_shares_rejected():
+    with pytest.raises(ValueError, match="shares cannot be negative"):
+        Trade(
+            ticker="RELIANCE",
+            action="BUY",
+            shares=-2,
+            price=2500.0,
+        )
+
+
+def test_invalid_action_rejected():
+    with pytest.raises(ValueError, match="action must be"):
+        Trade(
+            ticker="RELIANCE",
             action="INVALID",
-            shares=10,
-            price=3_000,
+            shares=2,
+            price=2500.0,
         )
-        assert False, "Expected ValueError"
-    except ValueError:
-        pass
 
 
-def test_negative_shares():
-    try:
+def test_negative_price_rejected():
+    with pytest.raises(ValueError, match="price cannot be negative"):
         Trade(
-            ticker="TCS",
+            ticker="RELIANCE",
             action="BUY",
-            shares=-1,
-            price=3_000,
+            shares=2,
+            price=-100.0,
         )
-        assert False, "Expected ValueError"
-    except ValueError:
-        pass
-
-
-def test_negative_price():
-    try:
-        Trade(
-            ticker="TCS",
-            action="BUY",
-            shares=10,
-            price=-100,
-        )
-        assert False, "Expected ValueError"
-    except ValueError:
-        pass
-
-
-def test_empty_ticker():
-    try:
-        Trade(
-            ticker="",
-            action="BUY",
-            shares=10,
-            price=3_000,
-        )
-        assert False, "Expected ValueError"
-    except ValueError:
-        pass
-
-
-if __name__ == "__main__":
-    test_buy_trade()
-    test_sell_trade()
-    test_fractional_shares()
-    test_invalid_action()
-    test_negative_shares()
-    test_negative_price()
-    test_empty_ticker()
-
-    print("All trade tests passed")

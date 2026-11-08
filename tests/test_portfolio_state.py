@@ -1,3 +1,6 @@
+
+import pytest
+
 from backtest.portfolio_state import PortfolioState
 
 
@@ -6,7 +9,6 @@ def test_empty_portfolio():
 
     assert state.cash == 100_000
     assert state.positions == {}
-
     assert state.market_value({}) == 0.0
     assert state.total_equity({}) == 100_000
 
@@ -29,74 +31,56 @@ def test_market_value():
     assert state.total_equity(prices) == 80_000
 
 
-def test_fractional_shares():
-    state = PortfolioState(
-        cash=10_000,
-        positions={
-            "TCS": 2.5,
-        },
-    )
+def test_fractional_shares_rejected():
+    with pytest.raises(TypeError, match="must be an integer"):
+        PortfolioState(
+            cash=10_000,
+            positions={"TCS": 2.5},
+        )
 
-    prices = {
-        "TCS": 3_000,
-    }
 
-    assert state.market_value(prices) == 7_500
-    assert state.total_equity(prices) == 17_500
+def test_float_shares_rejected():
+    with pytest.raises(TypeError, match="must be an integer"):
+        PortfolioState(
+            cash=10_000,
+            positions={"TCS": 10.0},
+        )
 
 
 def test_missing_price():
     state = PortfolioState(
         cash=10_000,
-        positions={
-            "TCS": 5,
-        },
+        positions={"TCS": 5},
     )
 
-    try:
+    with pytest.raises(ValueError, match="TCS"):
         state.market_value({})
-        assert False, "Expected ValueError"
-    except ValueError as e:
-        assert "TCS" in str(e)
 
 
 def test_negative_cash():
-    try:
+    with pytest.raises(ValueError, match="cash cannot be negative"):
         PortfolioState(cash=-1)
-        assert False, "Expected ValueError"
-    except ValueError:
-        pass
 
 
 def test_negative_shares():
-    try:
+    with pytest.raises(ValueError, match="cannot be negative"):
         PortfolioState(
             cash=10_000,
             positions={"TCS": -5},
         )
-        assert False, "Expected ValueError"
-    except ValueError:
-        pass
 
 
 def test_invalid_positions_type():
-    try:
+    with pytest.raises(TypeError, match="positions must be a dictionary"):
         PortfolioState(
             cash=10_000,
             positions=[],
         )
-        assert False, "Expected TypeError"
-    except TypeError:
-        pass
 
 
-if __name__ == "__main__":
-    test_empty_portfolio()
-    test_market_value()
-    test_fractional_shares()
-    test_missing_price()
-    test_negative_cash()
-    test_negative_shares()
-    test_invalid_positions_type()
-
-    print("All portfolio state tests passed")
+def test_boolean_shares_rejected():
+    with pytest.raises(TypeError, match="must be an integer"):
+        PortfolioState(
+            cash=10_000,
+            positions={"TCS": True},
+        )

@@ -1,3 +1,4 @@
+
 from datetime import date
 
 import polars as pl
@@ -93,14 +94,14 @@ class BacktestEngine:
         self.scheduler = RebalanceScheduler(
             config.rebalance_frequency
         )
-        self.market_calendar = MarketCalendar(
-            "NSE"
-        )
+
+        self.market_calendar = MarketCalendar("NSE")
 
     def _price_map(
         self,
         current_date: date,
     ) -> dict[str, float]:
+
         daily_prices = (
             self.prices
             .filter(
@@ -123,6 +124,7 @@ class BacktestEngine:
         self,
         current_date: date,
     ) -> pl.DataFrame:
+
         return (
             self.scores
             .filter(
@@ -135,6 +137,7 @@ class BacktestEngine:
         state: PortfolioState,
         price_map: dict[str, float],
     ) -> pl.DataFrame:
+
         return pl.DataFrame(
             {
                 "ticker": pl.Series(
@@ -143,7 +146,7 @@ class BacktestEngine:
                 ),
                 "shares": pl.Series(
                     list(state.positions.values()),
-                    dtype=pl.Float64,
+                    dtype=pl.Int64,
                 ),
                 "price": pl.Series(
                     [
@@ -161,6 +164,7 @@ class BacktestEngine:
         signal_date: date,
         execution_date: date,
     ) -> list[Trade]:
+
         signal_scores = self._score_data(
             signal_date
         )
@@ -220,6 +224,7 @@ class BacktestEngine:
         )
 
     def run(self) -> BacktestResult:
+
         calendar_dates = self.market_calendar.trading_dates(
             start_date=self.config.start_date,
             end_date=self.config.end_date,
@@ -286,6 +291,7 @@ class BacktestEngine:
             # 1. Execute trades scheduled for today
             # -------------------------------------------------
             if current_date in pending_trades:
+
                 trades = pending_trades.pop(
                     current_date
                 )
@@ -297,6 +303,7 @@ class BacktestEngine:
                     )
 
                 except ValueError as e:
+
                     print("\n" + "=" * 70)
                     print("BACKTEST EXECUTION FAILURE")
                     print("=" * 70)
@@ -305,10 +312,11 @@ class BacktestEngine:
                     print(f"Cash available: ₹{state.cash:,.2f}")
 
                     print("\nPositions:")
+
                     for ticker, shares in state.positions.items():
                         print(
                             f"  {ticker}: "
-                            f"{shares:.4f} shares"
+                            f"{shares:d} shares"
                         )
 
                     print("\nPending trades:")
@@ -320,7 +328,7 @@ class BacktestEngine:
                         print(
                             f"  {trade.action:4s} "
                             f"{trade.ticker:15s} "
-                            f"shares={trade.shares:.4f} "
+                            f"shares={trade.shares:d} "
                             f"price=₹{trade.price:.2f} "
                             f"value=₹{trade.value:,.2f}"
                         )
@@ -354,8 +362,9 @@ class BacktestEngine:
                     raise
 
                 all_trades.extend(trades)
+
                 executed_trades.extend(
-                ExecutedTrade(
+                    ExecutedTrade(
                         date=current_date,
                         trade=trade,
                     )
@@ -372,13 +381,10 @@ class BacktestEngine:
                     + self.config.execution_delay
                 )
 
-                if execution_index < len(
-                    trading_dates
-                ):
+                if execution_index < len(trading_dates):
+
                     execution_date = (
-                        trading_dates[
-                            execution_index
-                        ]
+                        trading_dates[execution_index]
                     )
 
                     trades = (
@@ -399,6 +405,7 @@ class BacktestEngine:
             # 3. Value portfolio at today's prices
             # -------------------------------------------------
             price_map = self._price_map(current_date)
+
             market_value = state.market_value(price_map)
             equity = state.cash + market_value
 
@@ -412,6 +419,7 @@ class BacktestEngine:
             )
 
             for ticker, shares in state.positions.items():
+
                 price = price_map[ticker]
                 position_market_value = shares * price
                 weight = position_market_value / equity
@@ -432,19 +440,18 @@ class BacktestEngine:
             equity_records
         )
 
-
         portfolio_history = pl.DataFrame(
-        portfolio_records,
-        schema={
-            "date": pl.Date,
-            "ticker": pl.String,
-            "shares": pl.Float64,
-            "price": pl.Float64,
-            "market_value": pl.Float64,
-            "portfolio_equity": pl.Float64,
-            "weight": pl.Float64,
-        },
-    )
+            portfolio_records,
+            schema={
+                "date": pl.Date,
+                "ticker": pl.String,
+                "shares": pl.Int64,
+                "price": pl.Float64,
+                "market_value": pl.Float64,
+                "portfolio_equity": pl.Float64,
+                "weight": pl.Float64,
+            },
+        )
 
         return BacktestResult(
             equity_curve=equity_curve,
