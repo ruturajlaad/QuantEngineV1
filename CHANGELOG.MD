@@ -100,3 +100,23 @@ All notable changes to this project will be documented in this file.
 - Yahoo Finance provider
 - Standardized market data schema
 - Initial testing framework
+
+
+## v0.7.0 - Trend Factor
+
+### Added
+
+- Trend factor calculation pipeline
+- 50-day simple moving average
+- 200-day simple moving average
+- Price-to-SMA50 measurement
+- Price-to-SMA200 measurement
+- Bullish, neutral and bearish trend signals
+- Trend factor persistence to Parquet
+- Manual mathematical validation for trend calculations
+- Trend pipeline persistence validation
+
+### Improved
+
+- Factor engine now contains Momentum, Risk and Trend factors
+- Trend reporting separates bullish and bearish stocks using validated trend signals

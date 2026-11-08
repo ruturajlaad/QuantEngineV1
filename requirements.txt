@@ -3,4 +3,5 @@ pandas>=2.3.0
 pyarrow>=21.0.0
 yfinance>=0.2.65
 requests>=2.32.0
-
+pandas-market-calendars
+pytest
