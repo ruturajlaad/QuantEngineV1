@@ -2,7 +2,7 @@
 from datetime import date
 
 from backtest.analytics import PerformanceAnalyzer
-from backtest.benchmark_loader import load_nifty50
+from backtest.benchmark_loader import load_benchmark
 from backtest.config import BacktestConfig
 from backtest.engine import BacktestEngine
 
@@ -65,6 +65,7 @@ def run_research_backtest(
     rebalance_frequency: str = "monthly",
     execution_delay: int = 1,
     factor_weights: dict[str, float] | None = None,
+    benchmark_id: str = "nifty50",
 ) -> dict:
     """
     Execute a configurable Quant Engine V1 backtest.
@@ -118,6 +119,7 @@ def run_research_backtest(
         execution_delay=execution_delay,
         factor_weights=factor_weights,
         required_factors=REQUIRED_FACTORS,
+        benchmark_id=benchmark_id,
     )
 
     strategy = TopNStrategy(n=config.top_n)
@@ -134,8 +136,8 @@ def run_research_backtest(
 
     result = engine.run()
 
-    # Load benchmark and calculate analytics.
-    benchmark = load_nifty50()
+    # Load the selected benchmark.
+    benchmark = load_benchmark(config.benchmark_id)
 
     analyzer = PerformanceAnalyzer(
         result,
@@ -149,4 +151,6 @@ def run_research_backtest(
         "result": result,
         "analyzer": analyzer,
         "datasets": datasets,
+        "benchmark_id": config.benchmark_id,
+        "benchmark_name": benchmark.name,
     }

@@ -1,26 +1,51 @@
+
+import argparse
 from pathlib import Path
 
 import polars as pl
 
+from backtest.benchmark import Benchmark
 from config.settings import (
+    BENCHMARK_CONFIG,
     DEFAULT_PRICE_START_DATE,
-    NIFTY50_FILE,
-    NIFTY50_SYMBOL,
 )
 from providers.yahoo_benchmark import YahooBenchmarkProvider
 
 
-def fetch_nifty50(
+def fetch_benchmark(
+    benchmark_id: str,
     start_date: str = DEFAULT_PRICE_START_DATE,
+    end_date: str | None = None,
 ) -> pl.DataFrame:
+    """
+    Download historical data for a registered benchmark.
+    """
 
-    print("Downloading NIFTY 50 benchmark...")
+    benchmark_id = benchmark_id.strip().lower()
+
+    if benchmark_id not in BENCHMARK_CONFIG:
+        raise ValueError(
+            f"Unknown benchmark: {benchmark_id}. "
+            f"Supported: {list(BENCHMARK_CONFIG)}"
+        )
+
+    config = BENCHMARK_CONFIG[benchmark_id]
+
+    print(f"Downloading {config['name']}...")
+    print(f"Yahoo symbol: {config['symbol']}")
 
     provider = YahooBenchmarkProvider()
 
     df = provider.download(
-        symbol=NIFTY50_SYMBOL,
+        symbol=config["symbol"],
         start_date=start_date,
+        end_date=end_date,
+    )
+
+    # Validate using the common benchmark model.
+    Benchmark(
+        name=config["name"],
+        data=df,
     )
 
     print(f"Downloaded rows: {df.height:,}")
@@ -32,11 +57,29 @@ def fetch_nifty50(
     return df
 
 
-def save_nifty50(
+def save_benchmark(
+    benchmark_id: str,
     df: pl.DataFrame,
 ) -> None:
+    """
+    Validate and persist a benchmark dataset.
+    """
 
-    output_path = Path(NIFTY50_FILE)
+    benchmark_id = benchmark_id.strip().lower()
+
+    if benchmark_id not in BENCHMARK_CONFIG:
+        raise ValueError(
+            f"Unknown benchmark: {benchmark_id}"
+        )
+
+    config = BENCHMARK_CONFIG[benchmark_id]
+
+    Benchmark(
+        name=config["name"],
+        data=df,
+    )
+
+    output_path = Path(config["file"])
 
     output_path.parent.mkdir(
         parents=True,
@@ -54,17 +97,68 @@ def save_nifty50(
 
     df.write_parquet(output_path)
 
-    print(f"Saved NIFTY 50 benchmark to: {output_path}")
+    print(f"Saved {config['name']} to: {output_path}")
     print(f"Rows saved: {df.height:,}")
+
+
+# ---------------------------------------------------------
+# Backward-compatible NIFTY 50 functions
+# ---------------------------------------------------------
+
+def fetch_nifty50(
+    start_date: str = DEFAULT_PRICE_START_DATE,
+) -> pl.DataFrame:
+
+    return fetch_benchmark(
+        benchmark_id="nifty50",
+        start_date=start_date,
+    )
+
+
+def save_nifty50(df: pl.DataFrame) -> None:
+
+    save_benchmark(
+        benchmark_id="nifty50",
+        df=df,
+    )
 
 
 def main():
 
-    df = fetch_nifty50()
+    parser = argparse.ArgumentParser(
+        description="Download historical benchmark data."
+    )
 
-    save_nifty50(df)
+    parser.add_argument(
+        "benchmark",
+        nargs="?",
+        default="nifty50",
+        choices=list(BENCHMARK_CONFIG),
+        help="Benchmark identifier (default: nifty50)",
+    )
 
-    print("\nNIFTY 50 benchmark pipeline completed.")
+    parser.add_argument(
+        "--start-date",
+        default=DEFAULT_PRICE_START_DATE,
+        help="Historical start date (YYYY-MM-DD)",
+    )
+
+    args = parser.parse_args()
+
+    df = fetch_benchmark(
+        benchmark_id=args.benchmark,
+        start_date=args.start_date,
+    )
+
+    save_benchmark(
+        benchmark_id=args.benchmark,
+        df=df,
+    )
+
+    print(
+        f"\n{BENCHMARK_CONFIG[args.benchmark]['name']} "
+        "benchmark pipeline completed."
+    )
 
 
 if __name__ == "__main__":

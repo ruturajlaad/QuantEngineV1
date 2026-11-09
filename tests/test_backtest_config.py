@@ -87,3 +87,47 @@ def test_all_zero_factor_weights_rejected():
     raise AssertionError(
         "All-zero factor weights should raise ValueError"
     )
+
+def test_default_benchmark_is_nifty50():
+    config = BacktestConfig(
+        start_date=date(2020, 1, 1),
+        end_date=date(2026, 9, 7),
+        initial_capital=1_000_000,
+    )
+
+    assert config.benchmark_id == "nifty50"
+
+
+def test_benchmark_id_is_normalized():
+    config = BacktestConfig(
+        start_date=date(2020, 1, 1),
+        end_date=date(2026, 9, 7),
+        initial_capital=1_000_000,
+        benchmark_id="  SENSEX  ",
+    )
+
+    assert config.benchmark_id == "sensex"
+
+
+def test_empty_benchmark_id_rejected():
+    import pytest
+
+    with pytest.raises(ValueError):
+        BacktestConfig(
+            start_date=date(2020, 1, 1),
+            end_date=date(2026, 9, 7),
+            initial_capital=1_000_000,
+            benchmark_id=" ",
+        )
+
+
+def test_non_string_benchmark_id_rejected():
+    import pytest
+
+    with pytest.raises(ValueError):
+        BacktestConfig(
+            start_date=date(2020, 1, 1),
+            end_date=date(2026, 9, 7),
+            initial_capital=1_000_000,
+            benchmark_id=None,
+        )

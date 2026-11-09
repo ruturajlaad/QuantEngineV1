@@ -1,3 +1,4 @@
+
 import math
 
 import polars as pl
@@ -147,6 +148,7 @@ class PerformanceAnalyzer:
                 date
                 normalized_equity
         """
+
         equity_curve = self.equity_curve.select([
             "date",
             "equity",
@@ -174,12 +176,11 @@ class PerformanceAnalyzer:
 
     def _aligned_benchmark(self) -> pl.DataFrame:
         """
-        Return benchmark observations aligned to the
-        actual backtest equity curve period.
+        Return benchmark observations aligned to the actual
+        backtest equity curve dates.
 
-        The benchmark dataset may contain observations
-        before or after the backtest. Only observations
-        inside the actual backtest period are retained.
+        Only dates present in both datasets are retained.
+        At least two common observations are required.
         """
 
         if self.benchmark is None:
@@ -190,7 +191,7 @@ class PerformanceAnalyzer:
         equity_dates = (
             self.equity_curve
             .select("date")
-            .sort("date")
+            .unique()
         )
 
         if equity_dates.is_empty():
@@ -198,14 +199,12 @@ class PerformanceAnalyzer:
                 "Equity curve cannot be empty"
             )
 
-        start_date = equity_dates["date"][0]
-        end_date = equity_dates["date"][-1]
-
         benchmark_data = (
             self.benchmark.data
-            .filter(
-                (pl.col("date") >= start_date)
-                & (pl.col("date") <= end_date)
+            .join(
+                equity_dates,
+                on="date",
+                how="inner",
             )
             .sort("date")
         )
@@ -215,7 +214,177 @@ class PerformanceAnalyzer:
                 "No benchmark data overlaps with equity curve"
             )
 
+        if benchmark_data.height < 2:
+            raise ValueError(
+                "At least two common dates are required "
+                "for benchmark comparison"
+            )
+
         return benchmark_data
+
+
+    def comparison_returns(self) -> pl.DataFrame:
+        """
+        Build strategy and benchmark comparison data using
+        identical dates and return intervals.
+
+        Both series are normalized to 1.0 at the first
+        common observation.
+
+        Returns:
+            date
+            strategy_equity
+            benchmark_value
+            normalized_strategy
+            normalized_benchmark
+            strategy_return
+            benchmark_return
+            calendar_days
+        """
+
+        if self.benchmark is None:
+            raise ValueError("benchmark is not configured")
+
+        strategy_data = (
+            self.equity_curve
+            .select([
+                "date",
+                pl.col("equity").alias("strategy_equity"),
+            ])
+        )
+
+        benchmark_data = (
+            self.benchmark.data
+            .select([
+                "date",
+                pl.col("value").alias("benchmark_value"),
+            ])
+        )
+
+        comparison = (
+            strategy_data
+            .join(
+                benchmark_data,
+                on="date",
+                how="inner",
+            )
+            .sort("date")
+        )
+
+        if comparison.height < 2:
+            raise ValueError(
+                "At least two common dates are required "
+                "for strategy and benchmark comparison"
+            )
+
+        strategy_start = comparison["strategy_equity"][0]
+        benchmark_start = comparison["benchmark_value"][0]
+
+        if strategy_start <= 0:
+            raise ValueError(
+                "Strategy equity must be positive "
+                "on the first common date"
+            )
+
+        if benchmark_start <= 0:
+            raise ValueError(
+                "Benchmark value must be positive "
+                "on the first common date"
+            )
+
+        comparison = comparison.with_columns([
+            (
+                pl.col("strategy_equity") / strategy_start
+            ).alias("normalized_strategy"),
+
+            (
+                pl.col("benchmark_value") / benchmark_start
+            ).alias("normalized_benchmark"),
+
+            (
+                pl.col("strategy_equity")
+                / pl.col("strategy_equity").shift(1)
+                - 1.0
+            ).alias("strategy_return"),
+
+            (
+                pl.col("benchmark_value")
+                / pl.col("benchmark_value").shift(1)
+                - 1.0
+            ).alias("benchmark_return"),
+
+            (
+                pl.col("date") - pl.col("date").shift(1)
+            ).dt.total_days().alias("calendar_days"),
+        ])
+
+        return comparison
+
+    def comparison_total_return(self, series: str) -> float:
+        """
+        Calculate total return over the common strategy
+        and benchmark comparison period.
+        """
+
+        comparison = self.comparison_returns()
+
+        if series == "strategy":
+            column = "strategy_equity"
+        elif series == "benchmark":
+            column = "benchmark_value"
+        else:
+            raise ValueError(
+                "series must be 'strategy' or 'benchmark'"
+            )
+
+        start_value = comparison[column][0]
+        end_value = comparison[column][-1]
+
+        if start_value <= 0:
+            raise ValueError(
+                f"{series} start value must be positive"
+            )
+
+        return (end_value / start_value) - 1.0
+
+    def comparison_cagr(self, series: str) -> float:
+        """
+        Calculate CAGR over the common comparison period.
+        """
+
+        comparison = self.comparison_returns()
+
+        if series == "strategy":
+            column = "strategy_equity"
+        elif series == "benchmark":
+            column = "benchmark_value"
+        else:
+            raise ValueError(
+                "series must be 'strategy' or 'benchmark'"
+            )
+
+        start_value = comparison[column][0]
+        end_value = comparison[column][-1]
+
+        if start_value <= 0:
+            raise ValueError(
+                f"{series} start value must be positive"
+            )
+
+        start_date = comparison["date"][0]
+        end_date = comparison["date"][-1]
+
+        days = (end_date - start_date).days
+
+        if days <= 0:
+            raise ValueError(
+                "Comparison period must span more than one day"
+            )
+
+        years = days / 365.25
+
+        return (end_value / start_value) ** (1.0 / years) - 1.0
+
 
     # ==========================================================
     # BENCHMARK RETURNS
@@ -224,10 +393,7 @@ class PerformanceAnalyzer:
     def benchmark_total_return(self) -> float:
         """
         Calculates benchmark price return over the
-        actual backtest period.
-
-        This uses the first and last benchmark observations
-        within the actual equity curve period.
+        common backtest period.
 
         Note:
             This is benchmark price return, not total
@@ -251,7 +417,7 @@ class PerformanceAnalyzer:
 
     def benchmark_cagr(self) -> float:
         """
-        Calculates benchmark CAGR over the actual
+        Calculates benchmark CAGR over the common
         backtest period.
         """
 
@@ -285,11 +451,11 @@ class PerformanceAnalyzer:
 
     def benchmark_returns(self) -> pl.DataFrame:
         """
-        Calculates daily benchmark returns aligned
+        Calculates benchmark returns aligned
         with the portfolio equity curve dates.
 
-        The benchmark is first restricted to the actual
-        backtest period before returns are calculated.
+        Benchmark returns are calculated from the
+        available benchmark observations.
         """
 
         benchmark_data = self._aligned_benchmark()
@@ -601,23 +767,24 @@ class PerformanceAnalyzer:
 
     def excess_total_return(self) -> float:
         """
-        Calculates strategy total return minus
-        benchmark total return.
+        Strategy total return minus benchmark total return
+        over the same comparison period.
         """
 
         return (
-            self.total_return()
-            - self.benchmark_total_return()
+            self.comparison_total_return("strategy")
+            - self.comparison_total_return("benchmark")
         )
 
     def excess_cagr(self) -> float:
         """
-        Calculates strategy CAGR minus benchmark CAGR.
+        Strategy CAGR minus benchmark CAGR
+        over the same comparison period.
         """
 
         return (
-            self.cagr()
-            - self.benchmark_cagr()
+            self.comparison_cagr("strategy")
+            - self.comparison_cagr("benchmark")
         )
 
     # ==========================================================

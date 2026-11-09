@@ -1,3 +1,4 @@
+
 from pathlib import Path
 
 # Root directory of the project
@@ -19,8 +20,10 @@ PRICES_FILE = PROCESSED_DATA_DIR / "prices.parquet"
 INCOME_STATEMENT_FILE = PROCESSED_DATA_DIR / "income_statement.parquet"
 BALANCE_SHEET_FILE = PROCESSED_DATA_DIR / "balance_sheet.parquet"
 CASHFLOW_FILE = PROCESSED_DATA_DIR / "cashflow.parquet"
+
 DEFAULT_PRICE_START_DATE = "2020-01-01"
 
+# Factor datasets
 FACTORS_DIR = PROCESSED_DATA_DIR / "factors"
 
 MOMENTUM_FILE = FACTORS_DIR / "momentum.parquet"
@@ -29,10 +32,32 @@ TREND_FILE = FACTORS_DIR / "trend.parquet"
 
 SCORES_FILE = PROCESSED_DATA_DIR / "scores.parquet"
 
+# Benchmark datasets
+BENCHMARKS_DIR = PROCESSED_DATA_DIR / "benchmarks"
 
+BENCHMARK_CONFIG = {
+    "nifty50": {
+        "name": "NIFTY 50",
+        "symbol": "^NSEI",
+        "file": BENCHMARKS_DIR / "nifty50.parquet",
+    },
+    "nifty500": {
+        "name": "NIFTY 500",
+        "symbol": "^CRSLDX",
+        "file": BENCHMARKS_DIR / "nifty500.parquet",
+    },
+    "sensex": {
+        "name": "S&P BSE SENSEX",
+        "symbol": "^BSESN",
+        "file": BENCHMARKS_DIR / "sensex.parquet",
+    },
+    "nifty_midcap150": {
+        "name": "NIFTY MIDCAP 150",
+        "symbol": "^NSEMDCP150",
+        "file": BENCHMARKS_DIR / "nifty_midcap150.parquet",
+    },
+}
 
-BENCHMARKS_DIR = RAW_DATA_DIR / "benchmarks"
-
-NIFTY50_FILE = PROCESSED_DATA_DIR / "benchmarks" / "nifty50.parquet"
-
-NIFTY50_SYMBOL = "^NSEI"
+# Backward compatibility
+NIFTY50_FILE = BENCHMARK_CONFIG["nifty50"]["file"]
+NIFTY50_SYMBOL = BENCHMARK_CONFIG["nifty50"]["symbol"]

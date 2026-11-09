@@ -1,3 +1,5 @@
+
+import math
 from dataclasses import dataclass
 
 import polars as pl
@@ -8,20 +10,15 @@ class Benchmark:
     """
     Represents a benchmark time series.
 
-    The benchmark consists of:
-    - name: human-readable benchmark name
-    - data: date/value time series
-
-    The value represents the benchmark level or price.
+    Required columns:
+    - date: benchmark observation date
+    - value: benchmark index level
     """
 
     name: str
     data: pl.DataFrame
 
-    REQUIRED_COLUMNS = {
-        "date",
-        "value",
-    }
+    REQUIRED_COLUMNS = {"date", "value"}
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip():
@@ -34,25 +31,25 @@ class Benchmark:
                 "Benchmark data must be a Polars DataFrame"
             )
 
-        missing = (
-            self.REQUIRED_COLUMNS
-            - set(self.data.columns)
-        )
+        missing = self.REQUIRED_COLUMNS - set(self.data.columns)
 
         if missing:
             raise ValueError(
                 f"Benchmark data is missing required columns: "
-                f"{missing}"
+                f"{sorted(missing)}"
             )
 
         if self.data.is_empty():
-            raise ValueError(
-                "Benchmark data cannot be empty"
-            )
+            raise ValueError("Benchmark data cannot be empty")
 
         if self.data["date"].null_count() > 0:
             raise ValueError(
                 "Benchmark dates cannot contain null values"
+            )
+
+        if self.data["date"].dtype not in (pl.Date, pl.Datetime):
+            raise TypeError(
+                "Benchmark dates must have Date or Datetime dtype"
             )
 
         if self.data["value"].null_count() > 0:
@@ -60,30 +57,19 @@ class Benchmark:
                 "Benchmark values cannot contain null values"
             )
 
-        if self.data["value"].dtype not in (
-            pl.Int8,
-            pl.Int16,
-            pl.Int32,
-            pl.Int64,
-            pl.UInt8,
-            pl.UInt16,
-            pl.UInt32,
-            pl.UInt64,
-            pl.Float32,
-            pl.Float64,
-        ):
+        if not self.data["value"].dtype.is_numeric():
             raise TypeError(
                 "Benchmark values must be numeric"
             )
 
-        if (
-            self.data
-            .filter(pl.col("value") <= 0)
-            .height
-            > 0
-        ):
+        invalid_values = self.data.filter(
+            ~pl.col("value").is_finite()
+            | (pl.col("value") <= 0)
+        )
+
+        if not invalid_values.is_empty():
             raise ValueError(
-                "Benchmark values must be positive"
+                "Benchmark values must be finite and positive"
             )
 
         duplicate_dates = (
@@ -97,6 +83,13 @@ class Benchmark:
             raise ValueError(
                 "Benchmark data cannot contain duplicate dates"
             )
+
+        # Ensure observations are chronologically ordered.
+        object.__setattr__(
+            self,
+            "data",
+            self.data.sort("date"),
+        )
 
     @property
     def start_date(self):
