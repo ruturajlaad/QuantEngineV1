@@ -492,6 +492,525 @@ def test_comparison_returns_requires_benchmark():
 
     with pytest.raises(ValueError, match="benchmark"):
         analyzer.comparison_returns()
+def test_comparison_drawdown_series_uses_common_dates():
+
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        date(2025, 1, 3),
+        date(2025, 1, 4),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 120.0, 90.0, 110.0],
+    )
+
+    benchmark = make_benchmark(
+        dates,
+        [200.0, 220.0, 198.0, 220.0],
+    )
+
+    analyzer = PerformanceAnalyzer(
+        result,
+        benchmark=benchmark,
+    )
+
+    drawdowns = analyzer.comparison_drawdown_series()
+
+    assert drawdowns.height == 4
+
+    assert drawdowns.columns == [
+        "date",
+        "strategy_drawdown",
+        "benchmark_drawdown",
+    ]
+
+
+def test_comparison_drawdown_calculates_correct_values():
+
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        date(2025, 1, 3),
+        date(2025, 1, 4),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 120.0, 90.0, 110.0],
+    )
+
+    benchmark = make_benchmark(
+        dates,
+        [200.0, 220.0, 198.0, 220.0],
+    )
+
+    analyzer = PerformanceAnalyzer(
+        result,
+        benchmark=benchmark,
+    )
+
+    drawdowns = analyzer.comparison_drawdown_series()
+
+    strategy_dd = drawdowns["strategy_drawdown"].to_list()
+    benchmark_dd = drawdowns["benchmark_drawdown"].to_list()
+
+    assert strategy_dd[0] == pytest.approx(0.0)
+    assert strategy_dd[1] == pytest.approx(0.0)
+    assert strategy_dd[2] == pytest.approx(-0.25)
+    assert strategy_dd[3] == pytest.approx(-0.0833333333)
+
+    assert benchmark_dd[0] == pytest.approx(0.0)
+    assert benchmark_dd[1] == pytest.approx(0.0)
+    assert benchmark_dd[2] == pytest.approx(-0.10)
+    assert benchmark_dd[3] == pytest.approx(0.0)
+
+
+def test_comparison_maximum_drawdown():
+
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        date(2025, 1, 3),
+        date(2025, 1, 4),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 120.0, 90.0, 110.0],
+    )
+
+    benchmark = make_benchmark(
+        dates,
+        [200.0, 220.0, 198.0, 220.0],
+    )
+
+    analyzer = PerformanceAnalyzer(result, benchmark)
+
+    result_metrics = analyzer.comparison_maximum_drawdown()
+
+    assert result_metrics["strategy"] == pytest.approx(-0.25)
+    assert result_metrics["benchmark"] == pytest.approx(-0.10)
+
+
+def test_excess_maximum_drawdown():
+
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        date(2025, 1, 3),
+        date(2025, 1, 4),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 120.0, 90.0, 110.0],
+    )
+
+    benchmark = make_benchmark(
+        dates,
+        [200.0, 220.0, 198.0, 220.0],
+    )
+
+    analyzer = PerformanceAnalyzer(result, benchmark)
+
+    assert analyzer.excess_maximum_drawdown() == pytest.approx(-0.15)
+
+def test_comparison_calmar_ratio():
+
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        date(2025, 1, 3),
+        date(2025, 1, 4),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 120.0, 90.0, 110.0],
+    )
+
+    benchmark = make_benchmark(
+        dates,
+        [200.0, 220.0, 198.0, 220.0],
+    )
+
+    analyzer = PerformanceAnalyzer(result, benchmark)
+
+    ratios = analyzer.comparison_calmar_ratio()
+
+    strategy_cagr = analyzer.comparison_cagr("strategy")
+    benchmark_cagr = analyzer.comparison_cagr("benchmark")
+
+    assert ratios["strategy"] == pytest.approx(
+        strategy_cagr / 0.25
+    )
+
+    assert ratios["benchmark"] == pytest.approx(
+        benchmark_cagr / 0.10
+    )
+
+
+def test_comparison_daily_returns_with_complete_coverage():
+
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        date(2025, 1, 3),
+        date(2025, 1, 4),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 105.0, 110.0, 108.0],
+    )
+
+    benchmark = make_benchmark(
+        dates,
+        [200.0, 210.0, 220.0, 215.0],
+    )
+
+    analyzer = PerformanceAnalyzer(result, benchmark)
+
+    returns = analyzer.comparison_daily_returns()
+
+    assert returns.height == 3
+
+    assert returns.columns == [
+        "date",
+        "strategy_return",
+        "benchmark_return",
+        "calendar_days",
+    ]
+
+    assert returns["strategy_return"].to_list() == pytest.approx([
+        0.05,
+        110.0 / 105.0 - 1.0,
+        108.0 / 110.0 - 1.0,
+    ])
+
+    assert returns["benchmark_return"].to_list() == pytest.approx([
+        0.05,
+        220.0 / 210.0 - 1.0,
+        215.0 / 220.0 - 1.0,
+    ])
+
+
+def test_comparison_daily_returns_excludes_missing_benchmark_sessions():
+
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        date(2025, 1, 3),
+        date(2025, 1, 4),
+        date(2025, 1, 5),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 105.0, 103.0, 108.0, 110.0],
+    )
+
+    benchmark = make_benchmark(
+        [
+            date(2025, 1, 1),
+            date(2025, 1, 2),
+            date(2025, 1, 4),
+            date(2025, 1, 5),
+        ],
+        [200.0, 205.0, 210.0, 215.0],
+    )
+
+    analyzer = PerformanceAnalyzer(result, benchmark)
+
+    returns = analyzer.comparison_daily_returns()
+
+    assert returns["date"].to_list() == [
+        date(2025, 1, 2),
+        date(2025, 1, 5),
+    ]
+
+    assert returns.height == 2
+
+    assert returns["strategy_return"].to_list() == pytest.approx([
+        0.05,
+        110.0 / 108.0 - 1.0,
+    ])
+
+    assert returns["benchmark_return"].to_list() == pytest.approx([
+        0.025,
+        215.0 / 210.0 - 1.0,
+    ])
+
+
+def test_comparison_daily_returns_excludes_consecutive_missing_sessions():
+
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        date(2025, 1, 3),
+        date(2025, 1, 4),
+        date(2025, 1, 5),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 105.0, 103.0, 108.0, 110.0],
+    )
+
+    benchmark = make_benchmark(
+        [
+            date(2025, 1, 1),
+            date(2025, 1, 5),
+        ],
+        [200.0, 215.0],
+    )
+
+    analyzer = PerformanceAnalyzer(result, benchmark)
+
+    returns = analyzer.comparison_daily_returns()
+
+    assert returns.is_empty()
+
+
+def test_comparison_daily_returns_requires_benchmark():
+
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 105.0],
+    )
+
+    analyzer = PerformanceAnalyzer(result)
+
+    with pytest.raises(ValueError, match="benchmark"):
+        analyzer.comparison_daily_returns()
+
+def test_comparison_annualized_volatility():
+
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        date(2025, 1, 3),
+        date(2025, 1, 4),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 105.0, 103.0, 108.0],
+    )
+
+    benchmark = make_benchmark(
+        dates,
+        [200.0, 210.0, 205.0, 215.0],
+    )
+
+    analyzer = PerformanceAnalyzer(result, benchmark)
+
+    volatility = analyzer.comparison_annualized_volatility()
+
+    returns = analyzer.comparison_daily_returns()
+
+    expected_strategy = (
+        returns["strategy_return"].std() * (252 ** 0.5)
+    )
+
+    expected_benchmark = (
+        returns["benchmark_return"].std() * (252 ** 0.5)
+    )
+
+    assert volatility["strategy"] == pytest.approx(expected_strategy)
+    assert volatility["benchmark"] == pytest.approx(expected_benchmark)
+
+
+def test_comparison_annualized_volatility_requires_enough_returns():
+
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 105.0],
+    )
+
+    benchmark = make_benchmark(
+        dates,
+        [200.0, 210.0],
+    )
+
+    analyzer = PerformanceAnalyzer(result, benchmark)
+
+    with pytest.raises(ValueError, match="two"):
+        analyzer.comparison_annualized_volatility()
+
+def test_comparison_coverage():
+
+    equity_dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        date(2025, 1, 3),
+        date(2025, 1, 4),
+        date(2025, 1, 5),
+    ]
+
+    benchmark_dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        date(2025, 1, 4),
+        date(2025, 1, 5),
+    ]
+
+    result = make_result_with_dates(
+        equity_dates,
+        [100.0, 105.0, 103.0, 108.0, 110.0],
+    )
+
+    benchmark = make_benchmark(
+        benchmark_dates,
+        [200.0, 205.0, 210.0, 215.0],
+    )
+
+    analyzer = PerformanceAnalyzer(result, benchmark)
+
+    coverage = analyzer.comparison_coverage()
+
+    assert coverage["strategy_observations"] == 5
+    assert coverage["paired_returns"] == 2
+    assert coverage["first_date"] == date(2025, 1, 2)
+    assert coverage["last_date"] == date(2025, 1, 5)
+    assert coverage["coverage_pct"] == pytest.approx(50.0)
+
+
+def test_comparison_coverage_requires_benchmark():
+
+    result = make_result([100.0, 105.0, 110.0])
+
+    analyzer = PerformanceAnalyzer(result)
+
+    with pytest.raises(
+        ValueError,
+        match="benchmark",
+    ):
+        analyzer.comparison_coverage()
+
+def test_comparison_sharpe_ratio():
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        date(2025, 1, 3),
+        date(2025, 1, 4),
+        date(2025, 1, 5),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 105.0, 103.0, 108.0, 110.0],
+    )
+
+    benchmark = make_benchmark(
+        dates,
+        [200.0, 210.0, 205.0, 215.0, 220.0],
+    )
+
+    analyzer = PerformanceAnalyzer(result, benchmark)
+
+    ratios = analyzer.comparison_sharpe_ratio()
+
+    returns = analyzer.comparison_daily_returns()
+
+    expected_strategy = (
+        returns["strategy_return"].mean()
+        / returns["strategy_return"].std()
+    ) * (252 ** 0.5)
+
+    expected_benchmark = (
+        returns["benchmark_return"].mean()
+        / returns["benchmark_return"].std()
+    ) * (252 ** 0.5)
+
+    assert ratios["strategy"] == pytest.approx(expected_strategy)
+    assert ratios["benchmark"] == pytest.approx(expected_benchmark)
+
+
+def test_comparison_sharpe_ratio_with_risk_free_rate():
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+        date(2025, 1, 3),
+        date(2025, 1, 4),
+        date(2025, 1, 5),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 105.0, 103.0, 108.0, 110.0],
+    )
+
+    benchmark = make_benchmark(
+        dates,
+        [200.0, 210.0, 205.0, 215.0, 220.0],
+    )
+
+    analyzer = PerformanceAnalyzer(result, benchmark)
+
+    ratios = analyzer.comparison_sharpe_ratio(
+        risk_free_rate=0.06
+    )
+
+    returns = analyzer.comparison_daily_returns()
+
+    daily_risk_free_rate = (1 + 0.06) ** (1 / 252) - 1
+
+    expected_strategy = (
+        (returns["strategy_return"] - daily_risk_free_rate).mean()
+        / returns["strategy_return"].std()
+    ) * (252 ** 0.5)
+
+    expected_benchmark = (
+        (returns["benchmark_return"] - daily_risk_free_rate).mean()
+        / returns["benchmark_return"].std()
+    ) * (252 ** 0.5)
+
+    assert ratios["strategy"] == pytest.approx(expected_strategy)
+    assert ratios["benchmark"] == pytest.approx(expected_benchmark)
+
+
+def test_comparison_sharpe_ratio_requires_benchmark():
+    result = make_result([100.0, 105.0, 103.0])
+
+    analyzer = PerformanceAnalyzer(result)
+
+    with pytest.raises(ValueError, match="benchmark"):
+        analyzer.comparison_sharpe_ratio()
+
+
+def test_comparison_sharpe_ratio_requires_enough_returns():
+    dates = [
+        date(2025, 1, 1),
+        date(2025, 1, 2),
+    ]
+
+    result = make_result_with_dates(
+        dates,
+        [100.0, 105.0],
+    )
+
+    benchmark = make_benchmark(
+        dates,
+        [200.0, 210.0],
+    )
+
+    analyzer = PerformanceAnalyzer(result, benchmark)
+
+    with pytest.raises(ValueError, match="two"):
+        analyzer.comparison_sharpe_ratio()
 
 
 # ==========================================================
