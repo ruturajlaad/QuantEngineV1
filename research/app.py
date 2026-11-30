@@ -1,18 +1,28 @@
 
 from datetime import date
-
 import altair as alt
 import pandas as pd
 import polars as pl
 import streamlit as st
-
+from research.comparison import (
+    build_strategy_leaderboard,
+    build_strategy_equity_comparison,
+)
 from config.settings import PRICES_FILE
-from research.service import (
-    DEFAULT_FACTOR_WEIGHTS,
-    run_research_backtest,
+from research.session import (
+    initialize_session,
+    get_strategies,
+    create_strategy,
+    update_strategy_config,
+    rename_strategy,
+    set_strategy_running,
+    save_strategy_output,
+    set_strategy_error,
+    delete_strategy,
 )
 
-
+from research.service import run_research_backtest
+from backtest.benchmark_loader import available_benchmarks
 # =========================================================
 # PAGE CONFIGURATION
 # =========================================================
@@ -23,123 +33,341 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+initialize_session()
 
-RED = "#E63946"
-GOLD = "#F4C95D"
-BLUE = "#277DA1"
-SLATE = "#8A929E"
-DARK = "#17191F"
-GRID = "#30343B"
+RED = "#E05260"
+GOLD = "#F2A900"
+BLUE = "#48A9D6"
+SLATE = "#8793A1"
+DARK = "#0B0E11"
+GRID = "#29323C"
+
 
 
 # =========================================================
-# CUSTOM STYLING
+# BLOOMBERG-INSPIRED TERMINAL STYLING
 # =========================================================
 
 st.markdown(
-    f"""
+    """
     <style>
-    .stApp {{
-        background-color: {DARK};
-    }}
 
-    [data-testid="stSidebar"] {{
-        background-color: #20232B;
-        border-right: 1px solid #343842;
-    }}
+    /* ================================================
+       GLOBAL THEME
+    ================================================ */
 
-    .main-title {{
-        font-size: 2.1rem;
-        font-weight: 750;
-        letter-spacing: -1px;
-        color: #F5F5F5;
-        margin-bottom: 0;
-    }}
+    :root {
+        --terminal-bg: #0B0E11;
+        --terminal-panel: #11161C;
+        --terminal-panel-2: #171D24;
+        --terminal-border: #29323C;
+        --terminal-text: #E6EAF0;
+        --terminal-muted: #8793A1;
+        --terminal-amber: #F2A900;
+        --terminal-green: #26C281;
+        --terminal-red: #E05260;
+        --terminal-blue: #48A9D6;
+    }
 
-    .main-subtitle {{
-        color: #9CA3AF;
-        font-size: 0.9rem;
-        margin-top: 4px;
-    }}
+    .stApp {
+        background: var(--terminal-bg);
+        color: var(--terminal-text);
+        font-family: "Arial", "Helvetica Neue", sans-serif;
+    }
 
-    .section-label {{
-        color: #A1A7B2;
-        font-size: 0.75rem;
+    .main .block-container {
+        max-width: 1600px;
+        padding-top: 1.5rem;
+        padding-bottom: 3rem;
+    }
+
+    /* ================================================
+       SIDEBAR
+    ================================================ */
+
+    [data-testid="stSidebar"] {
+        background: #0E1319;
+        border-right: 1px solid var(--terminal-border);
+    }
+
+    [data-testid="stSidebar"] > div:first-child {
+        padding-top: 1.5rem;
+    }
+
+    [data-testid="stSidebar"] * {
+        color: var(--terminal-text);
+    }
+
+    [data-testid="stSidebar"] h1,
+    [data-testid="stSidebar"] h2,
+    [data-testid="stSidebar"] h3 {
+        color: var(--terminal-amber);
         font-weight: 700;
-        letter-spacing: 1.5px;
-        text-transform: uppercase;
-    }}
+        letter-spacing: 0.5px;
+    }
 
-    .metric-card {{
-        background: #222630;
-        border: 1px solid #343A46;
-        border-radius: 12px;
-        padding: 17px 18px;
-        min-height: 105px;
-    }}
+    [data-testid="stSidebar"] hr {
+        border-color: var(--terminal-border);
+    }
 
-    .metric-label {{
-        color: #9CA3AF;
+    /* ================================================
+       HEADER AND TYPOGRAPHY
+    ================================================ */
+
+    .main-title {
+        font-size: 1.85rem;
+        font-weight: 800;
+        letter-spacing: -0.5px;
+        color: #F5F7FA;
+        margin-bottom: 3px;
+    }
+
+    .main-subtitle {
+        color: var(--terminal-muted);
         font-size: 0.78rem;
-        margin-bottom: 9px;
-    }}
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        margin-top: 5px;
+    }
 
-    .metric-value {{
-        color: #F5F5F5;
-        font-size: 1.65rem;
+    h1, h2, h3 {
+        color: #E9EDF2 !important;
+        letter-spacing: -0.2px;
+    }
+
+    h2 {
+        font-size: 1.35rem !important;
+    }
+
+    h3 {
+        font-size: 1.05rem !important;
+        font-weight: 700 !important;
+    }
+
+    p, label, span {
+        color: inherit;
+    }
+
+    .section-label {
+        color: var(--terminal-amber);
+        font-size: 0.68rem;
+        font-weight: 800;
+        letter-spacing: 1.8px;
+        text-transform: uppercase;
+    }
+
+    /* ================================================
+       METRIC CARDS
+    ================================================ */
+
+    .metric-card {
+        background: var(--terminal-panel);
+        border: 1px solid var(--terminal-border);
+        border-radius: 5px;
+        padding: 14px 16px;
+        min-height: 100px;
+    }
+
+    .metric-label {
+        color: var(--terminal-muted);
+        font-size: 0.68rem;
         font-weight: 700;
-    }}
+        letter-spacing: 1px;
+        margin-bottom: 10px;
+        text-transform: uppercase;
+    }
 
-    .metric-accent {{
-        height: 3px;
-        border-radius: 3px;
+    .metric-value {
+        color: #F4F6F8;
+        font-size: 1.55rem;
+        font-weight: 750;
+        font-family: "Consolas", monospace;
+    }
+
+    .metric-accent {
+        height: 2px;
+        border-radius: 0;
         margin-top: 12px;
-    }}
+    }
 
-    div[data-testid="stMetric"] {{
-        background: #222630;
-        border: 1px solid #343A46;
-        border-radius: 12px;
-        padding: 14px;
-    }}
+    div[data-testid="stMetric"] {
+        background: var(--terminal-panel);
+        border: 1px solid var(--terminal-border);
+        border-radius: 5px;
+        padding: 12px 14px;
+    }
 
-    div[data-testid="stMetricLabel"] {{
-        color: #A1A7B2;
-    }}
+    div[data-testid="stMetricLabel"] {
+        color: var(--terminal-muted);
+        font-size: 0.72rem;
+        font-weight: 700;
+    }
 
-    div[data-testid="stTabs"] button {{
-        font-size: 1rem;
-        font-weight: 650;
-    }}
+    div[data-testid="stMetricValue"] {
+        color: #F5F7FA;
+        font-family: "Consolas", monospace;
+        font-weight: 700;
+    }
 
-    div[data-testid="stTabs"] button[aria-selected="true"] {{
-        color: {RED};
-        border-bottom-color: {RED};
-    }}
+    /* ================================================
+       TABS
+    ================================================ */
 
-    div[data-testid="stExpander"] {{
-        border-color: #343A46;
-        border-radius: 10px;
-    }}
+    div[data-testid="stTabs"] {
+        border-bottom: 1px solid var(--terminal-border);
+    }
 
-    .stButton > button[kind="primary"] {{
-        background-color: {RED};
-        border-color: {RED};
-    }}
+    div[data-testid="stTabs"] button {
+        font-size: 0.82rem;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        color: var(--terminal-muted);
+        padding: 12px 18px;
+    }
 
-    .stButton > button[kind="primary"]:hover {{
-        background-color: #C92F3C;
-        border-color: #C92F3C;
-    }}
+    div[data-testid="stTabs"] button[aria-selected="true"] {
+        color: var(--terminal-amber);
+        border-bottom: 2px solid var(--terminal-amber);
+    }
 
-    hr {{
-        border-color: #343A46;
-    }}
+    /* ================================================
+       BUTTONS
+    ================================================ */
+
+    .stButton > button {
+        background: var(--terminal-panel-2);
+        color: var(--terminal-text);
+        border: 1px solid var(--terminal-border);
+        border-radius: 4px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        transition: all 0.15s ease;
+    }
+
+    .stButton > button:hover {
+        border-color: var(--terminal-amber);
+        color: var(--terminal-amber);
+        background: #202833;
+    }
+
+    .stButton > button[kind="primary"] {
+        background: var(--terminal-amber);
+        border-color: var(--terminal-amber);
+        color: #11151A;
+        font-weight: 800;
+    }
+
+    .stButton > button[kind="primary"]:hover {
+        background: #FFC233;
+        border-color: #FFC233;
+        color: #11151A;
+    }
+
+    /* ================================================
+       INPUTS AND SELECTBOXES
+    ================================================ */
+
+    div[data-baseweb="select"] > div,
+    div[data-baseweb="input"] > div,
+    div[data-baseweb="textarea"] > div {
+        background: #151B22;
+        border-color: var(--terminal-border);
+        border-radius: 4px;
+    }
+
+    div[data-baseweb="select"] span,
+    div[data-baseweb="input"] input {
+        color: var(--terminal-text);
+    }
+
+    div[data-baseweb="select"] > div:focus-within,
+    div[data-baseweb="input"] > div:focus-within {
+        border-color: var(--terminal-amber);
+    }
+
+    /* ================================================
+       DATAFRAMES
+    ================================================ */
+
+    div[data-testid="stDataFrame"] {
+        border: 1px solid var(--terminal-border);
+        border-radius: 5px;
+        overflow: hidden;
+    }
+
+    [data-testid="stDataFrame"] [role="columnheader"] {
+        background: #1B232C;
+        color: var(--terminal-amber);
+        font-size: 0.75rem;
+        font-weight: 800;
+    }
+
+    /* ================================================
+       CHARTS
+    ================================================ */
+
+    [data-testid="stVegaLiteChart"] {
+        background: var(--terminal-panel);
+        border: 1px solid var(--terminal-border);
+        border-radius: 5px;
+        padding: 8px;
+    }
+
+    /* ================================================
+       EXPANDERS AND CONTAINERS
+    ================================================ */
+
+    div[data-testid="stExpander"] {
+        background: var(--terminal-panel);
+        border: 1px solid var(--terminal-border);
+        border-radius: 5px;
+    }
+
+    div[data-testid="stAlert"] {
+        border-radius: 4px;
+    }
+
+    /* ================================================
+       DIVIDERS AND FOOTER
+    ================================================ */
+
+    hr {
+        border-color: var(--terminal-border);
+        margin-top: 1.2rem;
+        margin-bottom: 1.2rem;
+    }
+
+    .stCaption {
+        color: var(--terminal-muted);
+    }
+
+    /* ================================================
+       SCROLLBAR
+    ================================================ */
+
+    ::-webkit-scrollbar {
+        width: 7px;
+        height: 7px;
+    }
+
+    ::-webkit-scrollbar-track {
+        background: var(--terminal-bg);
+    }
+
+    ::-webkit-scrollbar-thumb {
+        background: #39434F;
+        border-radius: 5px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+        background: var(--terminal-amber);
+    }
+
     </style>
     """,
     unsafe_allow_html=True,
 )
-
 
 # =========================================================
 # HELPERS
@@ -369,12 +597,183 @@ def render_monthly_heatmap(df):
         width="stretch",
     )
 
+def render_strategy_comparison():
+    strategies = get_strategies()
+
+    leaderboard = build_strategy_leaderboard(strategies)
+
+    st.markdown("### Strategy Leaderboard")
+    st.caption(
+        "Performance and risk metrics across all successfully completed strategies."
+    )
+
+    if leaderboard.is_empty():
+        st.info(
+            "Run at least one successful backtest "
+            "to see strategy performance."
+        )
+        return
+
+    # -------------------------------------------------
+    # LEADERBOARD
+    # -------------------------------------------------
+
+    display = (
+        leaderboard
+        .select([
+            "strategy",
+            "benchmark",
+            "total_return",
+            "cagr",
+            "sharpe_ratio",
+            "annualized_volatility",
+            "maximum_drawdown",
+            "calmar_ratio",
+            "benchmark_cagr",
+            "excess_cagr",
+        ])
+        .rename({
+            "strategy": "Strategy",
+            "benchmark": "Benchmark",
+            "total_return": "Total Return",
+            "cagr": "CAGR",
+            "sharpe_ratio": "Sharpe Ratio",
+            "annualized_volatility": "Annualized Volatility",
+            "maximum_drawdown": "Max Drawdown",
+            "calmar_ratio": "Calmar Ratio",
+            "benchmark_cagr": "Benchmark CAGR",
+            "excess_cagr": "Excess CAGR",
+        })
+        .with_columns([
+            (pl.col("Total Return") * 100).round(2),
+            (pl.col("CAGR") * 100).round(2),
+            pl.col("Sharpe Ratio").round(2),
+            (pl.col("Annualized Volatility") * 100).round(2),
+            (pl.col("Max Drawdown") * 100).round(2),
+            pl.col("Calmar Ratio").round(2),
+            (pl.col("Benchmark CAGR") * 100).round(2),
+            (pl.col("Excess CAGR") * 100).round(2),
+        ])
+    )
+
+    st.dataframe(
+        to_pandas(display),
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "Total Return": st.column_config.NumberColumn(
+                format="%.2f%%"
+            ),
+            "CAGR": st.column_config.NumberColumn(
+                format="%.2f%%"
+            ),
+            "Sharpe Ratio": st.column_config.NumberColumn(
+                format="%.2f"
+            ),
+            "Annualized Volatility": st.column_config.NumberColumn(
+                format="%.2f%%"
+            ),
+            "Max Drawdown": st.column_config.NumberColumn(
+                format="%.2f%%"
+            ),
+            "Calmar Ratio": st.column_config.NumberColumn(
+                format="%.2f"
+            ),
+            "Benchmark CAGR": st.column_config.NumberColumn(
+                format="%.2f%%"
+            ),
+            "Excess CAGR": st.column_config.NumberColumn(
+                format="%.2f%%"
+            ),
+        },
+    )
+
+    st.divider()
+
+    # -------------------------------------------------
+    # STRATEGY EQUITY COMPARISON
+    # -------------------------------------------------
+
+    st.markdown("### Relative Strategy Performance")
+
+    st.caption(
+        "Growth of ₹1 invested in each strategy, "
+        "normalized to a common starting date."
+    )
+
+    equity_comparison = build_strategy_equity_comparison(
+        strategies
+    )
+
+    if not equity_comparison.is_empty():
+
+        comparison_colors = [
+            GOLD,
+            BLUE,
+            "#26C281",
+            RED,
+            "#A78BFA",
+        ]
+
+        render_time_chart(
+            equity_comparison,
+            "Strategy Performance Comparison",
+            y_title="Normalized portfolio value",
+            colors=comparison_colors,
+        )
+
+    else:
+        st.info(
+            "At least two completed strategies with "
+            "sufficient common historical dates are required "
+            "for an equity comparison."
+        )
+
+
+    st.caption(
+        "Strategies are ranked by CAGR. Excess CAGR is measured "
+        "against each strategy's own selected benchmark."
+    )
+
+    st.divider()
+
+    st.markdown("### Normalized Strategy Performance")
+
+    equity_comparison = build_strategy_equity_comparison(
+        strategies
+    )
+
+    if equity_comparison.is_empty():
+        st.info(
+            "At least two completed strategies with overlapping "
+            "backtest dates are required for comparison."
+        )
+        return
+
+    render_time_chart(
+    equity_comparison,
+    "Strategy Growth Comparison",
+    y_title="Growth multiple (starting at 1.0)",
+    colors=[
+    "#F2A900",
+    "#48A9D6",
+    "#26C281",
+    "#E05260",
+    "#A78BFA",
+    ],
+)
 
 # =========================================================
 # SIDEBAR
 # =========================================================
 
+def create_and_select_strategy():
+    strategy_id = create_strategy()
+
+    st.session_state["active_strategy_selector"] = strategy_id
 def render_sidebar():
+
+    strategies = get_strategies()
 
     st.sidebar.markdown(
         f"""
@@ -391,6 +790,87 @@ def render_sidebar():
     )
 
     st.sidebar.divider()
+    st.sidebar.subheader("Strategy Workspace")
+
+    strategy_ids = list(strategies.keys())
+
+    selected_strategy_id = st.session_state["selected_strategy_id"]
+
+    selected_index = (
+        strategy_ids.index(selected_strategy_id)
+        if selected_strategy_id in strategy_ids
+        else 0
+    )
+
+    selected_strategy_id = st.sidebar.selectbox(
+        "Active Strategy",
+        options=strategy_ids,
+        index=selected_index,
+        format_func=lambda sid: strategies[sid]["name"],
+        key="active_strategy_selector",
+    )
+
+    st.session_state["selected_strategy_id"] = selected_strategy_id
+
+    strategy = strategies[selected_strategy_id]
+
+    col1, col2 = st.sidebar.columns(2)
+
+    with col1:
+        if st.button(
+            "＋ New Strategy",
+            use_container_width=True,
+            disabled=len(strategies) >= 5,
+            key="create_strategy_button",
+        ):
+            create_strategy()
+            st.rerun()
+
+    with col2:
+        if st.button(
+            "Delete",
+            use_container_width=True,
+            disabled=len(strategies) <= 1,
+            key=f"delete_{selected_strategy_id}",
+        ):
+            delete_strategy(selected_strategy_id)
+            st.rerun()
+
+    strategy_name = st.sidebar.text_input(
+        "Strategy Name",
+        value=strategy["name"],
+        key=f"strategy_name_{selected_strategy_id}",
+    )
+
+    if strategy_name.strip() and strategy_name != strategy["name"]:
+        rename_strategy(selected_strategy_id, strategy_name)
+
+    status = strategy["status"]
+
+    status_labels = {
+        "draft": "Draft",
+        "running": "Running",
+        "completed": "Completed",
+        "failed": "Failed",
+    }
+
+    st.sidebar.caption(
+        f"Status: {status_labels.get(status, status)}"
+    )
+
+    if strategy["error"]:
+        st.sidebar.error(strategy["error"])
+
+    st.sidebar.divider()
+
+    # -----------------------------------------------------
+    # LOAD STRATEGY-SPECIFIC CONFIGURATION
+    # -----------------------------------------------------
+
+    saved_config = strategy["config"]
+
+    def setting(name, default):
+        return saved_config.get(name, default)
 
     st.sidebar.subheader("Portfolio")
 
@@ -398,29 +878,75 @@ def render_sidebar():
         "Number of Holdings",
         min_value=1,
         max_value=100,
-        value=20,
+        value=int(setting("top_n", 20)),
+        key=f"top_n_{selected_strategy_id}",
     )
 
     initial_capital = st.sidebar.number_input(
         "Initial Capital (₹)",
         min_value=10000,
         max_value=100000000,
-        value=1000000,
+        value=int(setting("initial_capital", 1000000)),
         step=100000,
+        key=f"capital_{selected_strategy_id}",
     )
 
     frequency = st.sidebar.selectbox(
         "Rebalancing Frequency",
         ["daily", "weekly", "monthly", "quarterly"],
-        index=2,
+        index=["daily", "weekly", "monthly", "quarterly"].index(
+            setting("rebalance_frequency", "monthly")
+        ),
+        key=f"frequency_{selected_strategy_id}",
     )
 
     execution_delay = st.sidebar.number_input(
         "Execution Delay (Trading Days)",
         min_value=0,
         max_value=10,
-        value=1,
+        value=int(setting("execution_delay", 1)),
+        key=f"delay_{selected_strategy_id}",
     )
+
+    # -----------------------------------------------------
+    # BENCHMARK
+    # -----------------------------------------------------
+
+    st.sidebar.divider()
+    st.sidebar.subheader("Benchmark")
+
+    benchmark_options = available_benchmarks()
+
+    benchmark_names = {
+        item["id"]: item["name"]
+        for item in benchmark_options
+    }
+
+    benchmark_ids = list(benchmark_names.keys())
+
+    if not benchmark_ids:
+        st.sidebar.error("No benchmark datasets available.")
+        benchmark_id = None
+    else:
+        default_benchmark = setting("benchmark_id", "nifty50")
+
+        if default_benchmark not in benchmark_ids:
+            default_benchmark = (
+                "nifty50" if "nifty50" in benchmark_ids
+                else benchmark_ids[0]
+            )
+
+        benchmark_id = st.sidebar.selectbox(
+            "Select Benchmark",
+            options=benchmark_ids,
+            index=benchmark_ids.index(default_benchmark),
+            format_func=lambda value: benchmark_names[value],
+            key=f"benchmark_{selected_strategy_id}",
+        )
+
+    # -----------------------------------------------------
+    # BACKTEST PERIOD
+    # -----------------------------------------------------
 
     st.sidebar.divider()
     st.sidebar.subheader("Backtest Period")
@@ -430,19 +956,32 @@ def render_sidebar():
     available_start = prices["date"].min()
     available_end = prices["date"].max()
 
+    default_start = setting(
+        "start_date",
+        max(date(2020, 1, 1), available_start),
+    )
+
+    default_end = setting("end_date", available_end)
+
     start_date = st.sidebar.date_input(
         "Start Date",
-        value=max(date(2020, 1, 1), available_start),
+        value=default_start,
         min_value=available_start,
         max_value=available_end,
+        key=f"start_date_{selected_strategy_id}",
     )
 
     end_date = st.sidebar.date_input(
         "End Date",
-        value=available_end,
+        value=default_end,
         min_value=available_start,
         max_value=available_end,
+        key=f"end_date_{selected_strategy_id}",
     )
+
+    # -----------------------------------------------------
+    # FACTOR ALLOCATION
+    # -----------------------------------------------------
 
     st.sidebar.divider()
     st.sidebar.subheader("Factor Allocation")
@@ -451,39 +990,60 @@ def render_sidebar():
         "Allocate 100% across your selected factors."
     )
 
+    factor_weights = setting(
+        "factor_weights",
+        {
+            "momentum_12_1": 0.50,
+            "volatility_252": 0.30,
+            "price_to_sma_200": 0.20,
+        },
+    )
+
+    momentum_default = int(
+        factor_weights.get("momentum_12_1", 0.50) * 100
+    )
+
+    volatility_default = int(
+        factor_weights.get("volatility_252", 0.30) * 100
+    )
+
+    trend_default = int(
+        factor_weights.get("price_to_sma_200", 0.20) * 100
+    )
+
     momentum = st.sidebar.slider(
         "Momentum",
         min_value=5,
         max_value=100,
-        value=50,
+        value=momentum_default,
         step=5,
         format="%d%%",
+        key=f"momentum_{selected_strategy_id}",
     )
 
     volatility = st.sidebar.slider(
         "Volatility",
         min_value=0,
         max_value=100,
-        value=30,
+        value=volatility_default,
         step=5,
         format="%d%%",
+        key=f"volatility_{selected_strategy_id}",
     )
 
     trend = st.sidebar.slider(
         "Trend",
         min_value=0,
         max_value=100,
-        value=20,
+        value=trend_default,
         step=5,
         format="%d%%",
+        key=f"trend_{selected_strategy_id}",
     )
 
     total = momentum + volatility + trend
 
-    st.sidebar.metric(
-        "Total Allocation",
-        f"{total}%",
-    )
+    st.sidebar.metric("Total Allocation", f"{total}%")
 
     valid = total == 100
 
@@ -499,12 +1059,9 @@ def render_sidebar():
         "is currently required for portfolio eligibility."
     )
 
-    run_button = st.sidebar.button(
-        "Run Backtest",
-        type="primary",
-        use_container_width=True,
-        disabled=not valid or start_date >= end_date,
-    )
+    # -----------------------------------------------------
+    # BUILD CONFIGURATION
+    # -----------------------------------------------------
 
     config = {
         "start_date": start_date,
@@ -513,6 +1070,7 @@ def render_sidebar():
         "top_n": int(top_n),
         "rebalance_frequency": frequency,
         "execution_delay": int(execution_delay),
+        "benchmark_id": benchmark_id,
         "factor_weights": {
             "momentum_12_1": momentum / 100,
             "volatility_252": volatility / 100,
@@ -520,26 +1078,89 @@ def render_sidebar():
         },
     }
 
-    return config, run_button
+    update_strategy_config(selected_strategy_id, config)
+
+    run_button = st.sidebar.button(
+        "Run Backtest",
+        type="primary",
+        use_container_width=True,
+        disabled=(
+            not valid
+            or start_date >= end_date
+            or benchmark_id is None
+            or status == "running"
+        ),
+        key=f"run_{selected_strategy_id}",
+    )
+
+    return selected_strategy_id, config, run_button
 
 
 # =========================================================
 # HEADER
 # =========================================================
 
-st.markdown(
-    """
-    <div class="main-title">Quantitative Research Dashboard</div>
-    <div class="main-subtitle">
-        Factor-based portfolio construction, backtesting
-        and performance intelligence.
+st.html("""
+<div style="
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    border-bottom: 1px solid #29323C;
+    padding-bottom: 18px;
+    margin-bottom: 24px;
+">
+    <div>
+        <div style="
+            color: #F2A900;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            margin-bottom: 8px;
+        ">
+            CODESTREET FINANCE / QUANT ENGINE V1
+        </div>
+
+        <div style="
+            color: #E6EAF0;
+            font-size: 27px;
+            font-weight: 700;
+        ">
+            Quantitative Research Terminal
+        </div>
+
+        <div style="
+            color: #8793A1;
+            font-size: 13px;
+            margin-top: 7px;
+        ">
+            Factor-based portfolio construction · Backtesting · Performance intelligence
+        </div>
     </div>
-    """,
-    unsafe_allow_html=True,
-)
 
-config, run_button = render_sidebar()
+    <div style="text-align: right; padding-top: 5px;">
+        <div style="
+            color: #26C281;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 1px;
+        ">
+            ● RESEARCH ENVIRONMENT
+        </div>
 
+        <div style="
+            color: #8793A1;
+            font-size: 11px;
+            margin-top: 6px;
+        ">
+            VERSION 1.0
+        </div>
+    </div>
+</div>
+""")
+
+
+
+selected_strategy_id, config, run_button = render_sidebar()
 
 # =========================================================
 # RUN BACKTEST
@@ -548,8 +1169,10 @@ config, run_button = render_sidebar()
 if run_button:
 
     try:
+        set_strategy_running(selected_strategy_id)
+
         with st.spinner(
-            "Calculating factors and executing portfolio simulation..."
+            f"Running {get_strategies()[selected_strategy_id]['name']}..."
         ):
 
             output = run_research_backtest(
@@ -560,23 +1183,80 @@ if run_button:
                 rebalance_frequency=config["rebalance_frequency"],
                 execution_delay=config["execution_delay"],
                 factor_weights=config["factor_weights"],
+                benchmark_id=config["benchmark_id"],
             )
 
-            st.session_state["research_output"] = output
-            st.session_state["research_config"] = config
+            save_strategy_output(
+                selected_strategy_id,
+                output,
+                config,
+            )
 
         st.success("Backtest completed successfully.")
 
     except Exception as exc:
+        set_strategy_error(selected_strategy_id, exc)
         st.error(f"Backtest failed: {exc}")
         st.exception(exc)
 
+
+
+# =========================================================
+# LOAD SELECTED STRATEGY RESULTS
+# =========================================================
+
+strategies = get_strategies()
+
+active_strategy = strategies[selected_strategy_id]
+
+if active_strategy["output"] is not None:
+
+    output = active_strategy["output"]
+    saved_config = active_strategy["last_run_config"]
+
+else:
+
+    output = None
+    saved_config = None
+
+
+# =========================================================
+# STRATEGY INFORMATION STRIP
+# =========================================================
+
+st.markdown("")
+
+if output is not None:
+
+    info_cols = st.columns(4)
+
+    strategy_status = active_strategy["status"].upper()
+
+    with info_cols[0]:
+        st.markdown("**ACTIVE STRATEGY**")
+        st.markdown(f"`{active_strategy['name']}`")
+
+    with info_cols[1]:
+        st.markdown("**BENCHMARK**")
+        st.markdown(f"`{output['benchmark_name']}`")
+
+    with info_cols[2]:
+        st.markdown("**BACKTEST PERIOD**")
+        st.markdown(
+            f"`{saved_config['start_date']} → {saved_config['end_date']}`"
+        )
+
+    with info_cols[3]:
+        st.markdown("**STATUS**")
+        st.markdown(f"`{strategy_status}`")
+
+st.divider()
 
 # =========================================================
 # DASHBOARD CONTENT
 # =========================================================
 
-if "research_output" not in st.session_state:
+if output is None:
 
     st.info(
         "Configure your strategy in the sidebar and run your first backtest."
@@ -596,13 +1276,9 @@ if "research_output" not in st.session_state:
     col3.caption("Historical returns, benchmark and risk analytics.")
 
 else:
-
-    output = st.session_state["research_output"]
-
     result = output["result"]
     analyzer = output["analyzer"]
     datasets = output["datasets"]
-    saved_config = st.session_state["research_config"]
 
     metrics = analyzer.summary()
     benchmark_metrics = analyzer.benchmark_summary()
@@ -622,7 +1298,7 @@ else:
         </h3>
         <div style="color:#9299A5;font-size:13px;">
             {saved_config['start_date']} — {saved_config['end_date']}
-            &nbsp; | &nbsp; NIFTY 50 Benchmark
+            &nbsp; | &nbsp; {output['benchmark_name']} Benchmark
         </div>
         """,
         unsafe_allow_html=True,
@@ -631,9 +1307,10 @@ else:
     st.write("")
 
     tabs = st.tabs([
-        "📈  Performance Overview",
-        "💼  Portfolio Analytics",
-    ])
+    "📈  Performance Overview",
+    "💼  Portfolio Analytics",
+    "⚖️  Strategy Comparison",
+])
 
     # =====================================================
     # TAB 1: PERFORMANCE OVERVIEW
@@ -641,15 +1318,17 @@ else:
 
     with tabs[0]:
 
+
         st.markdown("### Performance Summary")
 
+        # Primary performance metrics
         c1, c2, c3, c4 = st.columns(4)
 
         with c1:
             metric_card(
                 "TOTAL RETURN",
                 percentage(metrics.get("total_return")),
-                RED,
+                GOLD,
             )
 
         with c2:
@@ -675,42 +1354,59 @@ else:
 
         st.write("")
 
+        # Secondary risk and return metrics
         c1, c2, c3, c4 = st.columns(4)
 
-        c1.metric(
-            "Annualized Volatility",
-            percentage(metrics.get("annualized_volatility")),
-        )
+        with c1:
+            metric_card(
+                "ANNUALIZED VOLATILITY",
+                percentage(metrics.get("annualized_volatility")),
+                SLATE,
+            )
 
-        c2.metric(
-            "Calmar Ratio",
-            number(metrics.get("calmar_ratio")),
-        )
+        with c2:
+            metric_card(
+                "CALMAR RATIO",
+                number(metrics.get("calmar_ratio")),
+                BLUE,
+            )
 
-        c3.metric(
-            "Best Day",
-            percentage(metrics.get("best_day")),
-        )
+        with c3:
+            metric_card(
+                "BEST DAY",
+                percentage(metrics.get("best_day")),
+              "#26C281",
+            )
 
-        c4.metric(
-            "Worst Day",
-            percentage(metrics.get("worst_day")),
-        )
+        with c4:
+            metric_card(
+                "WORST DAY",
+                percentage(metrics.get("worst_day")),
+                RED,
+            )
+
+        st.divider()
+
 
         st.divider()
 
         st.markdown("### Growth of ₹1 Invested")
 
+        equity_curve = datasets.normalized_equity_curve().rename(
+            {"normalized_equity": active_strategy["name"]}
+        )
+
         render_time_chart(
-            datasets.normalized_equity_curve(),
+            equity_curve,
             "Strategy Growth",
             y_title="Growth multiple",
             colors=[GOLD],
         )
 
         st.divider()
-
-        st.markdown("### Strategy vs NIFTY 50")
+        st.markdown(
+            f"### Strategy vs {output['benchmark_name']}"
+        )
 
         render_time_chart(
             datasets.strategy_vs_benchmark(),
@@ -741,33 +1437,45 @@ else:
 
         st.divider()
 
+
         st.markdown("### Benchmark Comparison")
 
         b1, b2, b3, b4 = st.columns(4)
 
-        b1.metric(
-            "NIFTY 50 Return",
-            percentage(benchmark_metrics.get("total_return")),
-        )
+        with b1:
+            metric_card(
+                f"{output['benchmark_name']} RETURN",
+                percentage(benchmark_metrics.get("total_return")),
+                BLUE,
+            )
 
-        b2.metric(
-            "NIFTY 50 CAGR",
-            percentage(benchmark_metrics.get("cagr")),
-        )
+        with b2:
+            metric_card(
+                f"{output['benchmark_name']} CAGR",
+                percentage(benchmark_metrics.get("cagr")),
+                BLUE,
+            )
 
-        b3.metric(
-            "NIFTY 50 Sharpe",
-            number(benchmark_metrics.get("sharpe_ratio")),
-        )
+        with b3:
+            metric_card(
+                f"{output['benchmark_name']} SHARPE",
+                number(benchmark_metrics.get("sharpe_ratio")),
+                GOLD,
+            )
 
-        b4.metric(
-            "NIFTY 50 Max Drawdown",
-            percentage(benchmark_metrics.get("maximum_drawdown")),
-        )
+        with b4:
+            metric_card(
+                f"{output['benchmark_name']} MAX DRAWDOWN",
+                percentage(benchmark_metrics.get("maximum_drawdown")),
+                RED,
+            )
 
-        st.metric(
-            "Strategy Excess CAGR",
+        st.write("")
+
+        metric_card(
+            "STRATEGY EXCESS CAGR",
             percentage(analyzer.excess_cagr()),
+            GOLD,
         )
 
     # =====================================================
@@ -998,6 +1706,11 @@ else:
             width="stretch",
         )
 
+    # =====================================================
+    # TAB 3: STRATEGY COMPARISON
+    # =====================================================
+
+
     # -----------------------------------------------------
     # FOOTER
     # -----------------------------------------------------
@@ -1008,3 +1721,14 @@ else:
         "QUANT ENGINE V1.0  ·  Historical simulation only. "
         "Past performance does not guarantee future results."
     )
+
+
+# =========================================================
+# STRATEGY COMPARISON
+# =========================================================
+
+st.divider()
+
+st.markdown("## ⚖️ Strategy Comparison")
+
+render_strategy_comparison()
