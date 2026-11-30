@@ -1,7 +1,16 @@
 
+import sys
+from pathlib import Path
 from datetime import date
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 import altair as alt
 import pandas as pd
+
 import polars as pl
 import streamlit as st
 from research.comparison import (
